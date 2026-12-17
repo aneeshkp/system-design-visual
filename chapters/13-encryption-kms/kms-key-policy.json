@@ -1,0 +1,41 @@
+{
+  "Version": "2012-10-17",
+  "Id": "orders-data-key-policy-example",
+  "Statement": [
+    {
+      "Sid": "EnableIAMPoliciesInThisAccount",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::111122223333:root" },
+      "Action": "kms:*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "KeyAdminsManageButCannotUseTheKey",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::111122223333:role/KeyAdmins" },
+      "Action": [
+        "kms:Create*", "kms:Describe*", "kms:Enable*", "kms:List*", "kms:Put*",
+        "kms:Update*", "kms:Revoke*", "kms:Disable*", "kms:Get*", "kms:Delete*",
+        "kms:TagResource", "kms:UntagResource",
+        "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "OrdersServiceEncryptsAndDecryptsOrdersDataOnly",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::111122223333:role/orders-service" },
+      "Action": ["kms:GenerateDataKey", "kms:Decrypt"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "kms:EncryptionContext:service": "orders" } }
+    },
+    {
+      "Sid": "ReportingCanOnlyDecrypt",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::111122223333:role/reporting" },
+      "Action": "kms:Decrypt",
+      "Resource": "*",
+      "Condition": { "StringEquals": { "kms:EncryptionContext:service": "orders" } }
+    }
+  ]
+}

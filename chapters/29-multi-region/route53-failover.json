@@ -1,0 +1,29 @@
+{
+  "Comment": "Example only. Failover records for app.example.com: Region A answers while its health check passes, Region B otherwise. Replace every CHANGE_ME and the documentation IPs before use.",
+  "Changes": [
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "app.example.com",
+        "Type": "A",
+        "SetIdentifier": "region-a-primary",
+        "Failover": "PRIMARY",
+        "TTL": 60,
+        "ResourceRecords": [{ "Value": "192.0.2.10" }],
+        "HealthCheckId": "CHANGE_ME-region-a-health-check-id"
+      }
+    },
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "app.example.com",
+        "Type": "A",
+        "SetIdentifier": "region-b-secondary",
+        "Failover": "SECONDARY",
+        "TTL": 60,
+        "ResourceRecords": [{ "Value": "203.0.113.10" }],
+        "HealthCheckId": "CHANGE_ME-region-b-health-check-id"
+      }
+    }
+  ]
+}

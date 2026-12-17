@@ -1,0 +1,48 @@
+# What a leader-election Lease looks like in Kubernetes.
+# Controllers built with client-go or controller-runtime create and renew
+# this object themselves; you rarely write one by hand. It is shown here so
+# you can recognise the fields when you run:
+#   kubectl get lease -n kube-system
+#   kubectl get lease kube-controller-manager -n kube-system -o yaml
+#
+# The current holder updates renewTime every few seconds. If it stops
+# renewing for leaseDurationSeconds, another replica may take the lease and
+# leaseTransitions goes up by one. Etcd's compare-and-swap on the object's
+# resourceVersion makes sure only one replica wins each update.
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: shop-orders-controller
+  namespace: shop
+spec:
+  holderIdentity: orders-controller-7d9f8-abcde_1b2c3d4e
+  leaseDurationSeconds: 15
+  acquireTime: "2026-12-17T10:00:00.000000Z"
+  renewTime: "2026-12-17T10:04:58.000000Z"
+  leaseTransitions: 3
+---
+# The controller's ServiceAccount needs permission to read and update Leases
+# in its own namespace, and nothing more.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orders-controller-leader-election
+  namespace: shop
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orders-controller-leader-election
+  namespace: shop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orders-controller-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: orders-controller
+    namespace: shop

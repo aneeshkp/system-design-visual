@@ -14,7 +14,9 @@ window.TRACKS = [
   { id: 'scale', name: 'Scaling and reliability' },
   { id: 'k8s', name: 'Kubernetes' },
   { id: 'mesh', name: 'Service mesh and certificates' },
-  { id: 'ai', name: 'AI inference systems' }
+  { id: 'ai', name: 'AI inference systems' },
+  { id: 'aisec', name: 'Securing LLM apps' },
+  { id: 'design', name: 'Design walkthroughs' }
 ];
 
 window.HERO = {
@@ -42,11 +44,11 @@ window.HERO = {
 };
 
 window.NEXT = [
-  'Consistent hashing in depth', 'Idempotency keys and exactly-once myths', 'Leader election with Raft',
-  'Kafka partitions and consumer groups', 'WebSockets and server-sent events', 'gRPC and protobuf',
-  'Saga pattern for distributed transactions', 'Blue-green and canary releases', 'Kubernetes NetworkPolicy',
-  'Karpenter and cluster autoscaling', 'KEDA event-driven autoscaling', 'GitOps with Argo CD',
-  'Pod scheduling: affinity, taints and topology spread', 'Design walkthrough: URL shortener', 'Design walkthrough: LLM inference platform'
+  'Consistent hashing in depth', 'Search with inverted indexes (OpenSearch)', 'Object storage and presigned URLs',
+  'Unique ID generation (Snowflake, ULID)', 'Bloom filters and probabilistic data structures', 'gRPC and protobuf',
+  'Blue-green and canary releases', 'Kubernetes NetworkPolicy', 'Pod scheduling: affinity, taints and topology spread',
+  'Karpenter and cluster autoscaling', 'GitOps with Argo CD', 'Semantic caching for LLMs', 'LLM evals in CI',
+  'Design walkthrough: rate limiter service', 'Design walkthrough: LLM inference platform'
 ];
 
 window.TOPICS = [
@@ -251,6 +253,65 @@ window.TOPICS = [
     ]
   }
 },
+{
+  id: 'realtime', track: 'edge', title: 'Real-time: WebSockets, SSE and polling',
+  lede: 'Chat, live scores, notifications and streamed LLM answers all need the server to push data as soon as it exists. You can poll, hold requests open, stream events one way, or keep a two-way socket. Each open connection is state, and that changes how you scale.',
+  points: [
+    'Short polling asks every few seconds and mostly gets empty answers. Long polling holds each request open until there is news or a timeout, then the client asks again at once. Both work through any proxy.',
+    'Server-sent events (SSE) stream from server to client over ordinary HTTP with the text/event-stream type. The browser\'s EventSource reconnects by itself and sends Last-Event-ID, so the server can resume. It fits feeds, notifications and LLM token streaming.',
+    'WebSockets start as an HTTP request with an Upgrade header and then carry messages both ways. They fit chat, games and shared editing. A server\'s limit becomes open connections and memory, not requests per second.',
+    'Behind a load balancer: raise idle timeouts (an AWS ALB closes idle connections after 60 seconds by default), send heartbeats, drain servers before deploys, and fan messages out through Redis pub/sub, NATS or Kafka so any server can reach any user. Clients reconnect with backoff and jitter.'
+  ],
+  formulas: [
+    { f: 'Servers = peak open connections ÷ connections per server', ex: '1M users online ÷ 50,000 per server (from a load test) = 20 servers, plus spares.' },
+    { f: 'Memory ≈ connections × memory per connection', ex: '50,000 × 20 KB ≈ 1 GB per server, before message buffers.' },
+    { f: 'Heartbeats per second = connections ÷ ping interval', ex: '1M connections pinging every 30 s ≈ 33,000 pings a second.' },
+    { f: 'Pushes per second = messages in × average audience', ex: '1,000 messages a second into rooms of 50 = 50,000 pushes a second.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'users', label: 'Users online at peak (thousands)', v: 1000 },
+      { k: 'per', label: 'Connections one server holds', v: 50000 },
+      { k: 'kb', label: 'Memory per connection (KB)', v: 20 },
+      { k: 'ping', label: 'Heartbeat interval (s)', v: 30 },
+      { k: 'spare', label: 'Spare servers', v: 2 }
+    ],
+    run: v => {
+      const conns = v.users * 1000;
+      const servers = Math.ceil(conns / Math.max(1, v.per));
+      return [['Open connections', fmt(conns, 0)], ['Servers for peak', fmt(servers, 0)],
+        ['Servers with spares', fmt(servers + v.spare, 0), 1],
+        ['Memory per full server (GB)', fmt(v.per * v.kb / 1e6, 2), 1],
+        ['Heartbeats per second', fmt(conns / Math.max(1, v.ping), 0)]];
+    }
+  },
+  interview: 'Pick the simplest thing that fits: SSE for one-way updates, WebSockets for two-way traffic, plain polling when updates are rare. Then show you know a connection is state: size servers by open connections and memory, fan out through pub/sub so no sticky sessions are needed, and plan for reconnect storms with backoff, jitter and resume from the last event id.',
+  quiz: [
+    { q: 'An app streams LLM tokens to the browser, one way only. The simplest fit is...', a: ['Server-sent events', 'Short polling', 'A WebSocket per token'], c: 0, why: 'SSE is one-way server push over plain HTTP, and EventSource reconnects by itself.' },
+    { q: 'Alice is connected to gateway 1 and Bob to gateway 3. How does Bob get Alice\'s message?', a: ['Gateways share a pub/sub channel, and gateway 3 pushes it to Bob', 'The load balancer must make them sticky to one server', 'Bob polls gateway 1'], c: 0, why: 'Every gateway subscribes to the room\'s channel, so it doesn\'t matter where each user landed.' },
+    { q: 'After a deploy, 200,000 clients reconnect in the same second. What helps most?', a: ['Exponential backoff with random jitter on reconnect', 'Shorter heartbeats', 'Bigger messages'], c: 0, why: 'Jitter spreads the reconnects out so the new servers aren\'t flattened.' }
+  ],
+  scene: {
+    h: 280, alt: 'Two users on different gateway servers, with Redis pub/sub fanning messages out and a reconnect that resumes from the last event id',
+    nodes: [
+      { id: 'u1', label: 'Alice', sub: 'polling', kind: 'user', x: 48, y: 45, w: 84 },
+      { id: 'u2', label: 'Bob', sub: 'offline', kind: 'user', x: 48, y: 175, w: 84 },
+      { id: 'g1', label: 'Gateway 1', sub: 'conns: 0', x: 170, y: 45, w: 100 },
+      { id: 'g2', label: 'Gateway 2', sub: 'conns: 0', x: 170, y: 175, w: 100 },
+      { id: 'r', label: 'Pub/sub', sub: 'Redis', x: 290, y: 110, w: 84 },
+      { id: 'h', label: 'History', sub: 'last 1,000', kind: 'db', x: 290, y: 235, w: 90 }
+    ],
+    links: [['g1', 'r'], ['g2', 'r'], ['g1', 'h'], ['g2', 'h']],
+    steps: [
+      { say: 'Short polling: Alice asks every few seconds whether anything is new. Most answers are empty, and news waits for the next poll.', do: [['go', 'u1', 'g1', 'GET /new'], ['ret', 'g1', 'u1', 'nothing'], ['go', 'u1', 'g1', 'GET /new'], ['ret', 'g1', 'u1', 'nothing']] },
+      { say: 'A WebSocket starts as an HTTP request with an Upgrade header. After 101 Switching Protocols, one connection stays open both ways.', do: [['go', 'u1', 'g1', 'Upgrade'], ['ret', 'g1', 'u1', '101'], ['hot', 'u1', 'g1'], ['sub', 'u1', 'socket open'], ['sub', 'g1', 'conns: 1']] },
+      { say: 'Bob lands on Gateway 2. Both gateways subscribe to the room\'s channel, so it doesn\'t matter which server each user reached.', do: [['go', 'u2', 'g2', 'Upgrade'], ['ret', 'g2', 'u2', '101'], ['hot', 'u2', 'g2'], ['sub', 'u2', 'socket open'], ['sub', 'g2', 'conns: 1'], ['go', 'g1', 'r', 'SUB room:7'], ['&go', 'g2', 'r', 'SUB room:7'], ['sub', 'r', 'room:7, 2 subs']] },
+      { say: 'Alice sends a message. Gateway 1 saves it and publishes it. Redis fans it out to every subscribed gateway, and Gateway 2 pushes it to Bob.', do: [['go', 'u1', 'g1', 'hi (#42)'], ['go', 'g1', 'h', 'save #42'], ['go', 'g1', 'r', 'PUB #42'], ['ret', 'r', 'g1', '#42'], ['&ret', 'r', 'g2', '#42'], ['go', 'g2', 'u2', '#42'], ['sub', 'u2', 'last seen #42']] },
+      { say: 'Gateway 2 is drained for a deploy. It takes no new connections and closes Bob\'s socket. Bob misses #43 while he waits a random backoff.', do: [['sub', 'g2', 'draining'], ['dim', 'g2'], ['ret', 'g2', 'u2', 'close'], ['unlink', 'u2', 'g2'], ['sub', 'u2', 'retry in 1.3 s'], ['go', 'u1', 'g1', '#43'], ['go', 'g1', 'h', 'save #43'], ['go', 'g1', 'r', 'PUB #43']] },
+      { say: 'Bob reconnects to Gateway 1 and sends the last event id he saw. It replays #43 from history, then he is live again.', do: [['link', 'u2', 'g1'], ['go', 'u2', 'g1', 'last id 42'], ['go', 'g1', 'h', 'after 42?'], ['ret', 'h', 'g1', '#43'], ['ret', 'g1', 'u2', '#43'], ['hot', 'u2', 'g1'], ['sub', 'g1', 'conns: 2'], ['sub', 'u2', 'last seen #43'], ['ok', 'u2']] }
+    ]
+  }
+},
 /* ================= Identity and access ================= */
 {
   id: 'sessions', track: 'identity', title: 'Sessions and cookies',
@@ -415,6 +476,46 @@ window.TOPICS = [
     ]
   }
 },
+{
+  id: 'encryption-kms', track: 'identity', title: 'Encryption and key management',
+  lede: 'Encrypting data is the easy part; protecting the keys is the real job. A key management service (KMS) holds the master keys, decides who may use them and logs every use, while your app encrypts the data itself with short-lived data keys.',
+  points: [
+    'In transit means TLS on every network hop. At rest means disks, snapshots and backups are encrypted. You need both, and neither stops a caller who already has legitimate access, which is why access control matters as much.',
+    'Envelope encryption: a fresh data key encrypts the data, and a KMS key that never leaves the KMS encrypts the data key. You store the wrapped data key next to the data. Only small keys travel to KMS, and rotating the KMS key doesn\'t mean re-encrypting every object.',
+    'Least privilege on keys: the key policy and IAM decide which roles may call Decrypt, and every call lands in an audit log such as CloudTrail. Separate keys per service or tenant limit what one leaked role can read. AWS KMS can rotate key material automatically, once a year by default.',
+    'App secrets belong in AWS Secrets Manager or HashiCorp Vault, which encrypt, audit and can rotate them. Kubernetes Secrets are only base64 encoded, so turn on etcd encryption at rest and tight RBAC. User passwords are never encrypted: store a slow salted hash (argon2id, bcrypt or scrypt).'
+  ],
+  formulas: [
+    { f: 'Ciphertext stored = encrypt(data, data key) + encrypt(data key, KMS key)', ex: 'One GenerateDataKey call per object or batch; one Decrypt call to read it back.' },
+    { f: 'Objects a leaked key exposes = everything under that key', ex: 'One key per tenant means one leak exposes one tenant, not all of them.' }
+  ],
+  interview: 'Walk through envelope encryption with its two calls, GenerateDataKey and Decrypt, and explain why the master key never leaves KMS. Then cover who may use each key, audit logs, rotation, and where app secrets live. Interviewers often check that you hash passwords instead of encrypting them and that you know base64 is not encryption.',
+  quiz: [
+    { q: 'In envelope encryption, what does the KMS key encrypt?', a: ['The data key', 'The whole file', 'The TLS session'], c: 0, why: 'The data key encrypts the data locally. The KMS key only wraps that small data key.' },
+    { q: 'A Kubernetes Secret holds cGFzc3dvcmQ=. Is the value protected?', a: ['No, base64 is encoding, anyone can decode it', 'Yes, it is AES encrypted', 'Only inside the pod'], c: 0, why: 'base64 is reversible by anyone. Protection comes from etcd encryption at rest and RBAC.' },
+    { q: 'How should a service store user passwords?', a: ['A slow salted hash such as argon2id or bcrypt', 'AES encrypted with a KMS key', 'base64 encoded'], c: 0, why: 'Anything encrypted can be decrypted by whoever gets the key. A slow hash can only be checked, not reversed.' }
+  ],
+  scene: {
+    h: 280, alt: 'An app asking KMS for a data key, encrypting a file, storing it, a thief failing to decrypt it, and the app decrypting it with an audited call',
+    nodes: [
+      { id: 'app', label: 'App', sub: 'role: orders', x: 60, y: 45, w: 104 },
+      { id: 'kms', label: 'KMS', sub: 'key never leaves', x: 268, y: 45, w: 124 },
+      { id: 's', label: 'Storage', sub: 'S3 / disk', kind: 'db', x: 60, y: 165, w: 104 },
+      { id: 'log', label: 'Audit log', sub: 'CloudTrail', kind: 'doc', x: 268, y: 140, w: 110, hidden: true },
+      { id: 'x', label: 'Thief', sub: 'copied a disk', kind: 'user', x: 158, y: 240, w: 110, hidden: true },
+      { id: 'pw', label: 'Passwords', sub: 'argon2id hashes', kind: 'db', x: 275, y: 240, w: 110, hidden: true }
+    ],
+    links: [['app', 'kms'], ['app', 's']],
+    steps: [
+      { say: 'To store a file, the app calls GenerateDataKey. KMS returns a new data key twice: in plain form, and wrapped by a KMS key that stays inside KMS.', do: [['go', 'app', 'kms', 'GenerateDataKey'], ['pulse', 'kms'], ['ret', 'kms', 'app', 'plain + wrapped'], ['sub', 'app', 'has data key']] },
+      { say: 'The app encrypts the file locally with AES-256-GCM, drops the plain data key from memory, and stores the ciphertext with the wrapped key.', do: [['sub', 'app', 'AES-GCM encrypt'], ['wait', 600], ['sub', 'app', 'plain key wiped'], ['go', 'app', 's', 'ciphertext + wrapped'], ['sub', 's', 'ct + wrapped key']] },
+      { say: 'Someone copies the disk. To read it they need KMS to unwrap the key, and their identity has no permission, so all they hold is ciphertext.', do: [['on', 'x'], ['link', 's', 'x'], ['ret', 's', 'x', 'disk copy'], ['no', 'x', 'kms', 'Decrypt'], ['bad', 'x'], ['sub', 'x', 'unreadable']] },
+      { say: 'The app reads the file and sends only the wrapped key to KMS. The key policy allows this role, KMS logs the call and returns the data key.', do: [['dim', 'x'], ['on', 'log'], ['link', 'kms', 'log'], ['go', 'app', 's', 'GET'], ['ret', 's', 'app', 'ct + wrapped'], ['go', 'app', 'kms', 'Decrypt(wrapped)'], ['sub', 'kms', 'policy: allowed'], ['go', 'kms', 'log', 'orders read'], ['ret', 'kms', 'app', 'data key'], ['sub', 'app', 'file decrypted'], ['ok', 'app']] },
+      { say: 'Rotation adds new key material to the same KMS key. New data keys use the new version, and old wrapped keys still decrypt.', do: [['clear', 'app'], ['sub', 'kms', 'v1, v2 (current)'], ['pulse', 'kms'], ['go', 'app', 'kms', 'GenerateDataKey'], ['ret', 'kms', 'app', 'wrapped by v2']] },
+      { say: 'Passwords are different. Store a slow salted hash, never an encrypted copy. At login, hash the attempt with the same salt and compare.', do: [['on', 'pw'], ['link', 'app', 'pw'], ['go', 'app', 'pw', 'get salt + hash'], ['ret', 'pw', 'app', 'salt, hash'], ['sub', 'app', 'hash(attempt)'], ['ok', 'pw'], ['sub', 'app', 'hashes match']] }
+    ]
+  }
+},
 /* ================= Data ================= */
 {
   id: 'caching', track: 'data', title: 'Caching',
@@ -444,6 +545,66 @@ window.TOPICS = [
       { say: 'Then it saves the result in the cache with a TTL.', do: [['go', 'app', 'c', 'SET ttl 60s'], ['sub', 'c', 'user:42, 60s']] },
       { say: 'The next read is a hit in well under a millisecond. The database never sees it.', do: [['go', 'app', 'c', 'GET user:42'], ['ret', 'c', 'app', 'HIT'], ['ok', 'c'], ['dim', 'db']] },
       { say: 'On an update, write the database, then delete the key so the next read loads fresh data.', do: [['clear', 'c'], ['clear', 'db'], ['go', 'app', 'db', 'UPDATE'], ['go', 'app', 'c', 'DEL user:42'], ['sub', 'c', 'Redis, empty']] }
+    ]
+  }
+},
+{
+  id: 'redis', track: 'data', title: 'Redis in practice',
+  lede: 'Redis is an in-memory data structure server. It is far more than a cache: its strings, hashes, sorted sets and streams cover sessions, leaderboards, rate limits, locks and light queues, all answered in well under a millisecond.',
+  points: [
+    'Pick the structure for the job: strings for cached blobs and counters (INCR), hashes for objects like a session, sorted sets for leaderboards and sliding-window rate limits, streams for queues with consumer groups, pub/sub for fire-and-forget fan-out.',
+    'Commands run one at a time on a single main thread, so each command (and each Lua script or MULTI block) is atomic. The flip side: one slow command such as KEYS * or deleting a huge key blocks everyone. Use SCAN and UNLINK.',
+    'Set a TTL on cache keys and a maxmemory-policy. The default is noeviction, which rejects writes when memory is full; a pure cache usually wants allkeys-lru or allkeys-lfu.',
+    'Durability is a choice: RDB snapshots, an AOF log (fsync every second by default) or both. Replication is asynchronous, Sentinel handles failover, and Redis Cluster splits keys over 16,384 hash slots.'
+  ],
+  formulas: [
+    { f: 'Memory ≈ keys × (key bytes + value bytes + ~50 to 70 bytes overhead)', ex: '100M keys × (20 + 100 + 60) B ≈ 18 GB, before replicas and headroom.' },
+    { f: 'Hash slot = CRC16(key) mod 16,384', ex: 'Keys sharing a {hash tag}, like {user:42}:cart and {user:42}:profile, land in the same slot, so multi-key commands work.' },
+    { f: 'Cluster nodes = memory with headroom ÷ usable memory per node', ex: '18 GB × 1.3 ÷ 6 GB ≈ 4 primaries, each with a replica.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'keys', label: 'Keys (millions)', v: 100 },
+      { k: 'kb', label: 'Key size (bytes)', v: 20 },
+      { k: 'vb', label: 'Value size (bytes)', v: 100 },
+      { k: 'oh', label: 'Overhead per key (bytes)', v: 60 },
+      { k: 'head', label: 'Headroom for fork and fragmentation (%)', v: 30 },
+      { k: 'node', label: 'Usable memory per node (GB)', v: 6 },
+      { k: 'rep', label: 'Replicas per primary', v: 1 }
+    ],
+    run: v => {
+      const raw = v.keys * 1e6 * (v.kb + v.vb + v.oh) / 1e9;
+      const withHead = raw * (1 + v.head / 100);
+      const prim = Math.max(1, Math.ceil(withHead / v.node));
+      return [['Data in memory (GB)', fmt(raw, 1)], ['With headroom (GB)', fmt(withHead, 1)],
+        ['Primaries needed', fmt(prim, 0), 1], ['Total nodes with replicas', fmt(prim * (1 + v.rep), 0), 1],
+        ['Keys per hash slot (avg)', fmt(v.keys * 1e6 / 16384, 0)]];
+    }
+  },
+  interview: 'Name the data structure for each use (sorted set for the leaderboard, INCR with a TTL for a rate limit) and say what happens when memory fills up or the primary dies. Mention hot keys and big keys, and that a Redis lock is only safe with fencing tokens because replication is asynchronous and clients can pause.',
+  quiz: [
+    { q: 'Many app servers INCR the same counter at once. Why is no lock needed?', a: ['Redis runs commands one at a time, so each INCR is atomic', 'Redis retries lost updates', 'INCR is only sent to replicas'], c: 0, why: 'The single main thread executes one command after another, so two INCRs can never interleave.' },
+    { q: 'A pure cache fills up and writes start failing with OOM errors. The likely setting is...', a: ['maxmemory-policy noeviction', 'appendfsync always', 'cluster-enabled yes'], c: 0, why: 'noeviction is the default and refuses writes when full. allkeys-lru or allkeys-lfu would evict old keys instead.' },
+    { q: 'A lock holder pauses for a long GC, its lock TTL expires and another client takes the lock. What keeps the data safe?', a: ['A fencing token the storage checks on every write', 'A longer TTL', 'Using Redlock with 5 nodes'], c: 0, why: 'Timing alone cannot stop a paused client. The storage rejects writes carrying an older token than one it has already seen.' }
+  ],
+  scene: {
+    h: 260, alt: 'Two app servers using Redis for a counter and a leaderboard, eviction, persistence to disk, a replica and Sentinel failover',
+    nodes: [
+      { id: 'a1', label: 'App 1', x: 50, y: 40, w: 76 },
+      { id: 'a2', label: 'App 2', x: 50, y: 150, w: 76 },
+      { id: 'r', label: 'Redis', sub: 'one thread', x: 185, y: 95, w: 120 },
+      { id: 'disk', label: 'Disk', sub: 'empty', kind: 'db', x: 298, y: 40, w: 76 },
+      { id: 'rep', label: 'Replica', sub: 'idle', kind: 'db', x: 185, y: 220, w: 100 },
+      { id: 'sen', label: 'Sentinels', sub: '3, quorum 2', x: 298, y: 160, w: 80, hidden: true }
+    ],
+    links: [['a1', 'r'], ['a2', 'r'], ['r', 'disk'], ['r', 'rep']],
+    steps: [
+      { say: 'Two app servers send INCR on the same rate-limit key at the same moment. Redis runs commands one at a time, so the count is exactly 2.', do: [['go', 'a1', 'r', 'INCR rl:ip9'], ['&go', 'a2', 'r', 'INCR rl:ip9'], ['sub', 'r', 'rl:ip9 = 2'], ['ret', 'r', 'a1', '1'], ['&ret', 'r', 'a2', '2']] },
+      { say: 'A sorted set keeps members ordered by score. ZINCRBY adds points, and reading the top 3 is a fast range query.', do: [['go', 'a1', 'r', 'ZINCRBY +50'], ['sub', 'r', 'zset scores'], ['go', 'a2', 'r', 'top 3?'], ['ret', 'r', 'a2', 'nina, sam, li']] },
+      { say: 'Memory reaches maxmemory. With allkeys-lru, Redis evicts keys that were used least recently. With the default noeviction, this write would fail.', do: [['go', 'a1', 'r', 'SET sess:7'], ['bad', 'r'], ['sub', 'r', 'maxmemory hit'], ['wait', 500], ['clear', 'r'], ['sub', 'r', 'evicted cold key'], ['ok', 'r']] },
+      { say: 'Writes are appended to the AOF and flushed once a second by default. RDB snapshots save the whole dataset now and then, so a restart can reload.', do: [['clear', 'r'], ['go', 'r', 'disk', 'AOF append'], ['sub', 'disk', 'AOF, fsync 1s'], ['go', 'r', 'disk', 'RDB snapshot'], ['sub', 'disk', 'AOF + RDB'], ['ok', 'disk']] },
+      { say: 'A replica copies every write, asynchronously. Three Sentinels watch the primary and need a quorum of 2 to agree it is down.', do: [['clear', 'disk'], ['go', 'r', 'rep', 'write stream'], ['sub', 'rep', 'async copy'], ['on', 'sen'], ['link', 'sen', 'r'], ['link', 'sen', 'rep'], ['go', 'sen', 'r', 'PING'], ['ret', 'r', 'sen', 'PONG']] },
+      { say: 'The primary dies. Sentinels promote the replica and clients ask them for the new address. Writes not yet copied are lost.', do: [['bad', 'r'], ['sub', 'r', 'down'], ['no', 'sen', 'r', 'PING'], ['go', 'sen', 'rep', 'promote'], ['label', 'rep', 'Primary'], ['sub', 'rep', 'promoted'], ['ok', 'rep'], ['link', 'a1', 'rep'], ['go', 'a1', 'rep', 'SET']] }
     ]
   }
 },
@@ -478,6 +639,62 @@ window.TOPICS = [
       { say: 'n comes after m, so it follows the right branch, then down to a leaf page.', do: [['go', 'root', 'r', 'n–z'], ['go', 'r', 'leaf', 'nina@']] },
       { say: 'The leaf points straight at the row: about 3 page reads instead of a million.', do: [['ok', 'leaf'], ['ret', 'leaf', 'q', 'row 8812']] },
       { say: 'The cost: every insert and update must also update this tree.', do: [['sub', 'q', 'fast reads, slower writes'], ['pulse', 'root']] }
+    ]
+  }
+},
+{
+  id: 'postgres', track: 'data', title: 'PostgreSQL: transactions, MVCC and WAL',
+  lede: 'PostgreSQL keeps many versions of each row so readers never wait for writers, and it writes every change to a log before anything else. Those two ideas, MVCC and the WAL, explain its isolation levels, VACUUM, crash recovery and replication.',
+  points: [
+    'Isolation levels: read committed (the default) gives each statement a fresh snapshot, so a second read can see new data. Repeatable read pins one snapshot for the whole transaction. Serializable adds checks and aborts one transaction when the result could not have happened in some serial order.',
+    'An UPDATE writes a new row version and leaves the old one behind. Old versions that no transaction can still see are dead, and VACUUM (usually autovacuum) reclaims them. Long-open transactions hold dead rows back and cause bloat.',
+    'Every change goes to the write-ahead log first. A commit returns once its WAL record is flushed to disk; data pages are written later at checkpoints. After a crash, Postgres replays the WAL, and standbys stay current by streaming it.',
+    'Each connection is a separate server process, and max_connections defaults to 100. Put PgBouncer or RDS Proxy in front, and size the pool with Little\'s law rather than per app pod.'
+  ],
+  formulas: [
+    { f: 'Busy connections = transactions per second × average transaction time', ex: '2,000 per second × 0.005 s = 10 connections busy on average.' },
+    { f: 'Connections without a pooler = app pods × pool size per pod', ex: '40 pods × 10 = 400 server processes, most of them idle.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'tps', label: 'Transactions per second at peak', v: 2000 },
+      { k: 'ms', label: 'Average transaction time (ms)', v: 5 },
+      { k: 'head', label: 'Headroom multiplier', v: 2 },
+      { k: 'pods', label: 'App pods', v: 40 },
+      { k: 'per', label: 'Pool size per pod', v: 10 }
+    ],
+    run: v => {
+      const busy = v.tps * v.ms / 1000;
+      const pool = Math.ceil(busy * v.head);
+      const direct = v.pods * v.per;
+      return [['Busy connections (average)', fmt(busy, 1)], ['Server pool behind PgBouncer', fmt(pool, 0), 1],
+        ['Connections if every pod connects directly', fmt(direct, 0)], ['Direct ÷ pooled', fmt(direct / Math.max(pool, 1), 1) + '×']];
+    }
+  },
+  interview: 'Say which isolation level you need and why, using a concrete anomaly such as a lost update or write skew, and how you handle serialization failures (retry the transaction). Show you know that Postgres scales a long way with a bigger instance, read replicas, partitioning and a connection pooler before you need sharding or another database.',
+  quiz: [
+    { q: 'What is PostgreSQL\'s default isolation level?', a: ['Read committed', 'Repeatable read', 'Serializable'], c: 0, why: 'Each statement sees data committed before it began, so two reads in one transaction can differ.' },
+    { q: 'Why does PostgreSQL need VACUUM?', a: ['UPDATE and DELETE leave old row versions behind', 'To rebuild the WAL', 'To refresh statistics only'], c: 0, why: 'MVCC keeps old versions for running snapshots. Once nobody can see them, VACUUM frees the space.' },
+    { q: 'Two transactions each read a balance of 100 and each write back balance minus 50. Under read committed, what stops the lost update?', a: ['SELECT ... FOR UPDATE, or UPDATE bal = bal - 50', 'A bigger connection pool', 'Nothing can'], c: 0, why: 'The row lock makes the second transaction wait and read the new value; a single UPDATE re-reads the latest row itself.' }
+  ],
+  scene: {
+    h: 260, alt: 'Two transactions reading and updating one row while Postgres keeps row versions, writes the WAL and streams it to a standby',
+    nodes: [
+      { id: 'ta', label: 'Tx A', kind: 'user', x: 55, y: 40, w: 90 },
+      { id: 'tb', label: 'Tx B', kind: 'user', x: 55, y: 220, w: 90 },
+      { id: 'v1', label: 'Row v1', sub: 'bal 100', x: 180, y: 85, w: 110 },
+      { id: 'v2', label: 'Row v2', sub: 'bal 80, xmin A', x: 180, y: 165, w: 110, hidden: true },
+      { id: 'wal', label: 'WAL', sub: 'on disk', kind: 'doc', x: 295, y: 45, w: 80 },
+      { id: 'sb', label: 'Standby', sub: 'waiting', kind: 'db', x: 295, y: 215, w: 80, hidden: true }
+    ],
+    links: [['ta', 'v1'], ['tb', 'v1'], ['ta', 'wal']],
+    steps: [
+      { say: 'Tx A runs UPDATE to set the balance to 80. Postgres does not overwrite the row: it writes a new version and marks the old one as replaced by A.', do: [['go', 'ta', 'v1', 'UPDATE 80'], ['sub', 'v1', 'bal 100, xmax A'], ['on', 'v2'], ['link', 'v1', 'v2']] },
+      { say: 'Tx B reads at the same time. A has not committed, so B\'s snapshot still shows version 1. Readers never wait for writers.', do: [['go', 'tb', 'v1', 'SELECT'], ['ret', 'v1', 'tb', 'bal 100']] },
+      { say: 'A commits. The commit record goes into the WAL and is flushed to disk before A hears OK. Data pages are written later.', do: [['go', 'ta', 'wal', 'COMMIT'], ['sub', 'wal', 'flushed'], ['ok', 'wal'], ['ret', 'wal', 'ta', 'COMMIT OK']] },
+      { say: 'Under read committed, B\'s next statement gets a new snapshot and sees 80: a non-repeatable read. Under repeatable read it would still see 100.', do: [['clear', 'wal'], ['link', 'tb', 'v2'], ['go', 'tb', 'v2', 'SELECT'], ['ret', 'v2', 'tb', 'bal 80'], ['hl', 'v2'], ['sub', 'tb', 'read committed']] },
+      { say: 'B and A both use SELECT ... FOR UPDATE. B gets the row lock first, so A waits until B updates and commits, then reads the new balance.', do: [['clear', 'v2'], ['go', 'tb', 'v2', 'FOR UPDATE'], ['sub', 'v2', 'locked by B'], ['link', 'ta', 'v2'], ['go', 'ta', 'v2', 'FOR UPDATE'], ['bad', 'ta'], ['sub', 'ta', 'waiting'], ['go', 'tb', 'v2', 'bal 30, COMMIT'], ['label', 'v2', 'Row v3'], ['sub', 'v2', 'bal 30'], ['clear', 'ta'], ['sub', 'ta', 'sees 30'], ['ret', 'v2', 'ta', 'bal 30']] },
+      { say: 'Version 1 is now dead because no snapshot needs it, and VACUUM frees its space. The same WAL streams to a standby, which replays it.', do: [['dim', 'v1'], ['sub', 'v1', 'dead, vacuumed'], ['on', 'sb'], ['link', 'wal', 'sb'], ['go', 'wal', 'sb', 'WAL stream'], ['sub', 'sb', 'replayed'], ['ok', 'sb']] }
     ]
   }
 },
@@ -581,6 +798,58 @@ window.TOPICS = [
   }
 },
 {
+  id: 'consensus', track: 'data', title: 'Consensus and leader election',
+  lede: 'Some jobs must have exactly one owner at a time: one primary database, one scheduler, one holder of a lock. Consensus lets a group of machines agree on that owner and on the order of changes, even when some of them crash or the network splits.',
+  points: [
+    'Two nodes that both believe they lead is called split brain. Both accept writes, and the data drifts apart or gets corrupted. Majority voting prevents it, because two groups can\'t both hold a majority.',
+    'Raft splits time into numbered terms. A follower that hears no heartbeat before its random election timeout runs out becomes a candidate, votes for itself and asks the others. A majority of votes makes it leader for that term, and each node votes once per term.',
+    'The leader appends each change to its log and sends it to the followers. An entry is committed once it is stored on a majority, so a minority on the wrong side of a network split can\'t commit anything.',
+    'Don\'t build this yourself. etcd (Raft) and ZooKeeper (ZAB) give you leases, locks and watches; Kubernetes controllers elect a leader with a Lease object. Add fencing tokens so storage refuses writes from a leader that has been replaced.'
+  ],
+  formulas: [
+    { f: 'Majority (quorum) = floor(N ÷ 2) + 1', ex: '3 nodes need 2 votes; 5 nodes need 3.' },
+    { f: 'Nodes to survive f failures = 2f + 1', ex: 'Survive 1 failure with 3 nodes, 2 failures with 5.' },
+    { f: 'Failures tolerated = N − majority', ex: '4 nodes need 3, so they still survive only 1. Even sizes add cost, not safety.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'n', label: 'Nodes in the cluster', v: 5 },
+      { k: 'down', label: 'Nodes down or cut off', v: 2 }
+    ],
+    run: v => {
+      const n = Math.max(1, Math.floor(v.n)), down = Math.max(0, Math.floor(v.down));
+      const maj = Math.floor(n / 2) + 1, tol = n - maj, up = Math.max(0, n - down);
+      return [['Majority needed', fmt(maj, 0)], ['Failures it survives', fmt(tol, 0), 1],
+        ['Nodes still up', fmt(up, 0)], ['Can elect and commit?', up >= maj ? 'yes' : 'no, read-only or down', 1]];
+    }
+  },
+  interview: 'Say you would use etcd, ZooKeeper, a Kubernetes Lease or a managed lock service rather than write your own consensus. Explain majority quorums and why clusters have 3 or 5 members. Then point out that a lease alone isn\'t enough when a paused leader can wake up, which is why storage should check fencing tokens.',
+  quiz: [
+    { q: 'How many node failures can a 4-node Raft cluster survive?', a: ['1', '2', '3'], c: 0, why: 'A majority of 4 is 3, so only 1 node can be lost, the same as with 3 nodes.' },
+    { q: 'A network split leaves 2 nodes on one side and 3 on the other. Which side can elect a leader?', a: ['The side with 3', 'The side with 2', 'Both sides'], c: 0, why: 'Only the side with a majority (3 of 5) can win an election or commit writes.' },
+    { q: 'Why give each new leader a higher fencing token?', a: ['So storage can reject writes from an old leader that woke up late', 'To make elections faster', 'To encrypt the log'], c: 0, why: 'A leader paused by garbage collection or a slow disk may not know it was replaced. Storage keeps the highest token it has seen and refuses lower ones.' }
+  ],
+  scene: {
+    h: 270, alt: 'Three Raft nodes: the leader crashes, a follower wins an election, replicates a write to a majority, and an old leader is fenced off by storage',
+    nodes: [
+      { id: 'c', label: 'Client', kind: 'user', x: 50, y: 45, w: 80 },
+      { id: 'a', label: 'Node A', sub: 'leader, term 1', x: 195, y: 45, w: 124 },
+      { id: 'b', label: 'Node B', sub: 'follower', x: 95, y: 150, w: 120 },
+      { id: 'd', label: 'Node C', sub: 'follower', x: 260, y: 150, w: 120 },
+      { id: 's', label: 'Storage', sub: 'max token 1', kind: 'db', x: 180, y: 238, w: 120, hidden: true }
+    ],
+    links: [['c', 'a'], ['a', 'b'], ['a', 'd'], ['b', 'd']],
+    steps: [
+      { say: 'Node A leads in term 1. It sends regular heartbeats, so the followers know it is alive and don\'t start an election.', do: [['hl', 'a'], ['go', 'a', 'b', 'heartbeat'], ['&go', 'a', 'd', 'heartbeat'], ['go', 'a', 'b', 'heartbeat'], ['&go', 'a', 'd', 'heartbeat']] },
+      { say: 'A crashes. Each follower waits a random timeout. B\'s runs out first, so B becomes a candidate for term 2.', do: [['bad', 'a'], ['sub', 'a', 'down'], ['unlink', 'c', 'a'], ['sub', 'b', 'timeout 160 ms'], ['sub', 'd', 'timeout 270 ms'], ['wait', 700], ['sub', 'b', 'candidate, t2'], ['pulse', 'b']] },
+      { say: 'B votes for itself and asks the others. A is down, but C grants its vote. 2 of 3 is a majority, so B leads term 2.', do: [['go', 'b', 'd', 'vote t2?'], ['&no', 'b', 'a', 'vote t2?'], ['ret', 'd', 'b', 'yes'], ['sub', 'd', 'follower, t2'], ['sub', 'b', 'leader, term 2'], ['ok', 'b']] },
+      { say: 'The client sends a write to the new leader. B appends it to its log and sends it to the followers.', do: [['link', 'c', 'b'], ['go', 'c', 'b', 'x = 5'], ['sub', 'b', 'log: x=5 (new)'], ['go', 'b', 'd', 'append x=5'], ['&no', 'b', 'a', 'append']] },
+      { say: 'C stores it and acknowledges. Now the entry is on 2 of 3 nodes, a majority, so it is committed and the client gets OK.', do: [['sub', 'd', 'log: x=5'], ['ret', 'd', 'b', 'ack'], ['sub', 'b', 'x=5 committed'], ['ret', 'b', 'c', 'OK'], ['ok', 'd']] },
+      { say: 'A wakes up still thinking it leads term 1. Storage has seen token 2 from B, so A\'s write with token 1 is refused.', do: [['on', 's'], ['link', 'b', 's'], ['go', 'b', 's', 'write, token 2'], ['sub', 's', 'max token 2'], ['clear', 'a'], ['sub', 'a', 'thinks leader t1'], ['link', 'a', 's'], ['no', 'a', 's', 'token 1'], ['bad', 'a'], ['sub', 'a', 'steps down, t2']] }
+    ]
+  }
+},
+{
   id: 'queues', track: 'data', title: 'Message queues and streams',
   lede: 'A queue lets one part of a system hand off work and move on. Producers drop messages; consumers pull them at their own pace, so spikes become a longer queue instead of a slower site.',
   points: [
@@ -610,6 +879,118 @@ window.TOPICS = [
       { say: 'Worker 1 finishes and acks, so order 1 is deleted.', do: [['ret', 'w1', 'q', 'ack'], ['ok', 'w1'], ['sub', 'q', '1 in flight']] },
       { say: 'Worker 2 crashes mid-job. No ack, so after the visibility timeout order 2 reappears and Worker 1 retries it.', do: [['clear', 'w1'], ['bad', 'w2'], ['wait', 600], ['sub', 'q', 'order 2 back'], ['go', 'q', 'w1', 'order 2']] },
       { say: 'Order 2 has bad data and keeps failing. After 3 tries it moves to the dead-letter queue for a person to look at.', do: [['no', 'w1', 'q', 'fail'], ['go', 'q', 'dlq', 'order 2'], ['sub', 'dlq', '1 message'], ['sub', 'q', 'empty']] }
+    ]
+  }
+},
+{
+  id: 'kafka', track: 'data', title: 'Kafka and event streaming',
+  lede: 'Kafka is a durable, replicated log. Producers append events to partitions, each event gets an offset, and consumers read at their own pace and remember where they are. Events stay for the retention period whether or not anyone has read them.',
+  points: [
+    'A topic is split into partitions. Order is kept only within a partition, so choose the key (user id, account id) whose events must stay in order; the key\'s hash picks the partition.',
+    'In a consumer group, each partition is read by exactly one consumer. More consumers than partitions leaves some idle, so the partition count caps parallelism. Separate groups each read every event.',
+    'Durability: replication factor 3 with acks=all and min.insync.replicas=2 means an acknowledged write survives losing a broker. The idempotent producer (on by default in the Java client since Kafka 3.0) stops retries from writing duplicates.',
+    'Committing offsets after processing gives at-least-once delivery. Kafka transactions give exactly-once for read, process and write inside Kafka, but side effects elsewhere (an email, a payment) still need idempotent consumers.'
+  ],
+  formulas: [
+    { f: 'Partitions ≥ max(T ÷ producer rate per partition, T ÷ consumer rate per consumer)', ex: 'T = 200 MB/s, 20 MB/s per partition, 10 MB/s per consumer: max(10, 20) = 20 partitions.' },
+    { f: 'Storage = write rate × retention × replication factor', ex: '50 MB/s × 604,800 s (7 days) × 3 ≈ 91 TB.' },
+    { f: 'Consumer lag = latest offset − committed offset', ex: 'Lag that keeps growing means consumers are too slow: add consumers, up to the partition count.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 't', label: 'Target throughput (MB/s)', v: 200 },
+      { k: 'p', label: 'Producer rate per partition (MB/s)', v: 20 },
+      { k: 'c', label: 'Consumer rate per consumer (MB/s)', v: 10 },
+      { k: 'days', label: 'Retention (days)', v: 7 },
+      { k: 'rf', label: 'Replication factor', v: 3 }
+    ],
+    run: v => {
+      const byP = Math.ceil(v.t / v.p), byC = Math.ceil(v.t / v.c);
+      const parts = Math.max(byP, byC);
+      const tb = v.t * 86400 * v.days * v.rf / 1e6;
+      return [['Partitions for producers', fmt(byP, 0)], ['Partitions for consumers', fmt(byC, 0)],
+        ['Partitions needed', fmt(parts, 0), 1], ['Max useful consumers in one group', fmt(parts, 0)],
+        ['Disk across brokers (TB)', fmt(tb, 1), 1]];
+    }
+  },
+  interview: 'Start with the partition key and what ordering the product really needs, then size partitions from throughput. Say at-least-once plus idempotent consumers, explain what exactly-once covers and what it does not, and name consumer lag as the signal you alert and scale on.',
+  quiz: [
+    { q: 'A topic has 4 partitions and a consumer group has 6 consumers. What happens?', a: ['2 consumers sit idle', 'Each partition is split between consumers', 'Kafka adds 2 partitions'], c: 0, why: 'A partition goes to one consumer in a group, so only 4 can be busy.' },
+    { q: 'Events for each bank account must be processed in order. What do you do?', a: ['Use the account id as the message key', 'Use one consumer for the whole topic', 'Turn on compression'], c: 0, why: 'Same key, same partition, and a partition is read in order.' },
+    { q: 'Replication factor 3, min.insync.replicas=2, acks=all. Two brokers are down. A producer write...', a: ['Fails with a not-enough-replicas error', 'Succeeds on one replica', 'Is queued in ZooKeeper'], c: 0, why: 'Kafka refuses the write rather than accept it with less durability than you asked for.' }
+  ],
+  scene: {
+    h: 270, alt: 'A producer writing keyed events to two partitions, replication, a consumer group, a crash and rebalance, an idle extra consumer and a replay',
+    nodes: [
+      { id: 'prod', label: 'Producer', sub: 'key = user', x: 55, y: 45, w: 90 },
+      { id: 'fol', label: 'P0 replica', sub: 'follower', x: 55, y: 150, w: 96 },
+      { id: 'an', label: 'Analytics', sub: 'new group', x: 55, y: 240, w: 96, hidden: true },
+      { id: 'p0', label: 'Partition 0', sub: 'empty', x: 180, y: 45, w: 110 },
+      { id: 'p1', label: 'Partition 1', sub: 'empty', x: 180, y: 135, w: 110 },
+      { id: 'c1', label: 'Consumer 1', sub: 'group: billing', x: 292, y: 45, w: 90 },
+      { id: 'c2', label: 'Consumer 2', sub: 'group: billing', x: 292, y: 135, w: 90 },
+      { id: 'c3', label: 'Consumer 3', sub: 'joining', x: 292, y: 225, w: 90, hidden: true }
+    ],
+    links: [['prod', 'p0'], ['prod', 'p1'], ['p0', 'fol'], ['p0', 'c1'], ['p1', 'c2']],
+    steps: [
+      { say: 'The producer sends events keyed by user id. The key picks the partition, so both events for user 7 land in partition 0, in order.', do: [['go', 'prod', 'p0', 'user7 #1'], ['sub', 'p0', 'offset 0'], ['go', 'prod', 'p1', 'user9 #1'], ['sub', 'p1', 'offset 0'], ['go', 'prod', 'p0', 'user7 #2'], ['sub', 'p0', 'offsets 0, 1']] },
+      { say: 'With acks=all, the leader acknowledges only after the in-sync replicas have the events. An acknowledged write survives losing this broker.', do: [['go', 'p0', 'fol', 'replicate'], ['sub', 'fol', 'has 0, 1'], ['ok', 'fol'], ['ret', 'fol', 'p0', 'in sync'], ['ret', 'p0', 'prod', 'ack']] },
+      { say: 'In the billing group, each partition belongs to one consumer. Each reads in order and commits the next offset to read once it has done the work.', do: [['clear', 'fol'], ['go', 'p0', 'c1', 'offset 0'], ['&go', 'p1', 'c2', 'offset 0'], ['ret', 'c1', 'p0', 'commit 1'], ['&ret', 'c2', 'p1', 'commit 1'], ['sub', 'c1', 'owns P0'], ['sub', 'c2', 'owns P1']] },
+      { say: 'Consumer 1 processes offset 1 but crashes before committing. The group rebalances and Consumer 2 restarts P0 from offset 1, so that event runs twice.', do: [['go', 'p0', 'c1', 'offset 1'], ['bad', 'c1'], ['sub', 'c1', 'crashed'], ['unlink', 'p0', 'c1'], ['link', 'p0', 'c2'], ['go', 'p0', 'c2', 'offset 1 again'], ['sub', 'c2', 'owns P0 + P1']] },
+      { say: 'Traffic grows and lag climbs. A third consumer joins, but with only two partitions there is nothing for it to own, so it sits idle.', do: [['dim', 'c1'], ['sub', 'p0', 'lag rising'], ['sub', 'p1', 'lag rising'], ['on', 'c3'], ['sub', 'c3', 'idle'], ['dim', 'c3']] },
+      { say: 'Events stay for the retention period, 7 days by default, even after they are read. A new analytics group replays both partitions from offset 0.', do: [['on', 'an'], ['link', 'p0', 'an'], ['link', 'p1', 'an'], ['go', 'p0', 'an', 'from 0'], ['&go', 'p1', 'an', 'from 0'], ['sub', 'an', 'replayed'], ['ok', 'an']] }
+    ]
+  }
+},
+{
+  id: 'idempotency', track: 'data', title: 'Idempotency, outbox and sagas',
+  lede: 'Networks time out and clients retry, so every important write will sometimes arrive twice. Idempotency keys make a retry return the first result, the outbox makes a database change and its event commit together, and sagas undo earlier steps when a later one fails.',
+  points: [
+    'Idempotency key: the client sends a unique key with the request and reuses it on retry. The server stores the key with the response and returns that same response for repeats. Insert the key first with a unique constraint so two concurrent copies cannot both run.',
+    'Dual-write problem: writing the database and then publishing to a broker can fail in between, leaving one without the other. The transactional outbox writes the business row and an outbox row in one transaction; a relay or CDC tool such as Debezium publishes it later.',
+    'The relay can publish the same event twice (it crashes after publishing, before marking it sent), so consumers must be idempotent too: keep processed event ids or use upserts and conditional writes.',
+    'A saga is a chain of local transactions, each with a compensating action (refund, release stock, cancel order). Orchestration has one coordinator; choreography has services react to each other\'s events. Two-phase commit is avoided across services because it holds locks and blocks while any participant is unreachable.'
+  ],
+  formulas: [
+    { f: 'Key store size ≈ writes per second × key retention (s) × bytes per stored response', ex: '500/s × 86,400 s × 1 KB ≈ 43 GB for keys kept one day.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'rps', label: 'Writes with keys per second', v: 500 },
+      { k: 'hrs', label: 'Key retention (hours)', v: 24 },
+      { k: 'kb', label: 'Stored response size (KB)', v: 1 }
+    ],
+    run: v => {
+      const n = v.rps * v.hrs * 3600;
+      return [['Keys stored at once', fmt(n, 0)], ['Store size (GB)', fmt(n * v.kb / 1e6, 1), 1]];
+    }
+  },
+  interview: 'When a design has payments, orders or any retried write, say where duplicates come from and how the idempotency key is stored and checked. Then name the outbox for reliable events and a saga with compensations for multi-service workflows, and explain why you do not use distributed two-phase commit between services.',
+  quiz: [
+    { q: 'A client times out on POST /charge and retries. How do you avoid charging twice?', a: ['Reuse the same idempotency key so the server returns the stored result', 'Make the timeout longer', 'Retry with a new request id'], c: 0, why: 'The server sees the key again and replays the first response instead of charging again.' },
+    { q: 'Why write an outbox row instead of publishing the event right after the database commit?', a: ['A crash between the two would lose the event', 'Brokers cannot take events from services', 'It makes the database faster'], c: 0, why: 'The outbox row commits in the same transaction as the business change, so the event cannot be lost; the relay publishes it later.' },
+    { q: 'Payment succeeded, then reserving stock failed. In a saga you...', a: ['Run the compensating action: refund the payment', 'Roll back the payment database with 2PC', 'Retry the payment'], c: 0, why: 'Each committed step has an undo action, run when a later step fails.' }
+  ],
+  scene: {
+    h: 260, alt: 'A retried request answered from an idempotency store, an order and outbox written together, a relay publishing to a broker, and a saga refunding a payment when stock runs out',
+    nodes: [
+      { id: 'cl', label: 'Client', kind: 'user', x: 50, y: 40, w: 80 },
+      { id: 'api', label: 'Order svc', x: 170, y: 40, w: 96 },
+      { id: 'ks', label: 'Idem keys', sub: 'empty', x: 288, y: 40, w: 96 },
+      { id: 'rel', label: 'Relay', sub: 'polls outbox', x: 50, y: 135, w: 90, hidden: true },
+      { id: 'db', label: 'Orders DB', sub: 'empty', kind: 'db', x: 170, y: 135, w: 110 },
+      { id: 'pay', label: 'Payment', sub: 'idle', x: 288, y: 135, w: 96, hidden: true },
+      { id: 'bro', label: 'Broker', sub: 'events', x: 50, y: 230, w: 90, hidden: true },
+      { id: 'inv', label: 'Inventory', sub: 'idle', x: 288, y: 230, w: 96, hidden: true }
+    ],
+    links: [['cl', 'api'], ['api', 'ks'], ['api', 'db']],
+    steps: [
+      { say: 'The client sends POST /orders with Idempotency-Key k1. The service saves the key, creates order 77 and stores the response. The reply is lost on the way back.', do: [['go', 'cl', 'api', 'POST key k1'], ['go', 'api', 'ks', 'k1 started'], ['go', 'api', 'db', 'INSERT'], ['sub', 'db', 'order 77'], ['go', 'api', 'ks', 'k1 = 201'], ['sub', 'ks', 'k1: 201, #77'], ['no', 'api', 'cl', '201']] },
+      { say: 'The client retries with the same key. The service finds k1 and returns the stored response. No second order is created.', do: [['go', 'cl', 'api', 'retry k1'], ['go', 'api', 'ks', 'k1?'], ['ret', 'ks', 'api', 'seen: 201'], ['hl', 'ks'], ['ret', 'api', 'cl', '201, #77'], ['ok', 'cl']] },
+      { say: 'Publishing straight to a broker after the commit could be lost in a crash. Instead the order row and an outbox row commit in one transaction.', do: [['clear', 'ks'], ['clear', 'cl'], ['go', 'api', 'db', 'order + outbox'], ['sub', 'db', 'order + event'], ['ok', 'db']] },
+      { say: 'A relay reads unsent outbox rows, publishes them and marks them sent. If it crashes before marking, it publishes again, so consumers dedupe by event id.', do: [['clear', 'db'], ['on', 'rel'], ['on', 'bro'], ['link', 'db', 'rel'], ['link', 'rel', 'bro'], ['ret', 'db', 'rel', 'OrderPlaced'], ['go', 'rel', 'bro', 'OrderPlaced'], ['ret', 'bro', 'rel', 'ack'], ['go', 'rel', 'db', 'mark sent'], ['sub', 'db', 'event sent']] },
+      { say: 'Saga by choreography: Payment charges the card and emits Paid. Inventory reacts but the item is out of stock.', do: [['on', 'pay'], ['on', 'inv'], ['link', 'bro', 'pay'], ['link', 'bro', 'inv'], ['go', 'bro', 'pay', 'OrderPlaced'], ['sub', 'pay', 'charged $40'], ['ret', 'pay', 'bro', 'Paid'], ['go', 'bro', 'inv', 'Paid'], ['bad', 'inv'], ['sub', 'inv', 'out of stock']] },
+      { say: 'Inventory emits OutOfStock. Payment runs its compensation and refunds; the order service cancels the order. No lock was held across services.', do: [['ret', 'inv', 'bro', 'OutOfStock'], ['go', 'bro', 'pay', 'OutOfStock'], ['sub', 'pay', 'refunded $40'], ['ok', 'pay'], ['link', 'bro', 'api'], ['go', 'bro', 'api', 'OutOfStock'], ['go', 'api', 'db', 'cancel 77'], ['sub', 'db', 'order cancelled']] }
     ]
   }
 },
@@ -770,6 +1151,66 @@ window.TOPICS = [
       { say: 'After 5 failures the breaker opens. Calls fail fast instead of waiting, so Checkout stays responsive.', do: [['sub', 'cb', 'open'], ['bad', 'cb'], ['unlink', 'cb', 'b'], ['go', 'a', 'cb', 'charge'], ['ret', 'cb', 'a', 'fail fast']] },
       { say: 'After a cool-down it goes half-open and lets one test call through.', do: [['clear', 'cb'], ['sub', 'cb', 'half-open'], ['clear', 'b'], ['sub', 'b', ''], ['link', 'cb', 'b'], ['go', 'cb', 'b', 'test'], ['ret', 'b', 'cb', 'ok']] },
       { say: 'The test works, so it closes again. Retries use backoff with jitter so the recovering service isn\'t flooded.', do: [['sub', 'cb', 'closed'], ['ok', 'cb'], ['go', 'a', 'cb', 'charge'], ['go', 'cb', 'b', 'charge']] }
+    ]
+  }
+},
+{
+  id: 'multi-region', track: 'scale', title: 'Multi-region and disaster recovery',
+  lede: 'Zones protect you from a failed data centre. Regions protect you from losing a whole area, a bad deploy everywhere at once, or a cloud outage. Disaster recovery starts with two numbers: how much data you may lose and how long you may be down.',
+  points: [
+    'RPO (recovery point objective) is how much data you can afford to lose, measured as time. RTO (recovery time objective) is how long you can be down. Both come from the business, and every step closer to zero costs more.',
+    'Four patterns, cheapest first: backup and restore (hours), pilot light (data copied, servers mostly off; tens of minutes), warm standby (a small copy running; minutes), and active-active (every region serves users; close to zero).',
+    'Cross-region replication is almost always asynchronous, so a sudden failover loses whatever hadn\'t been copied yet. Traffic moves by DNS failover with health checks (Route 53) or a global load balancer, and DNS only moves as fast as its TTL.',
+    'Active-active needs a rule for two writes to the same record: last-writer-wins (simple, silently drops one), CRDTs (merge safely for counters and sets), or a home region per user so each record has one writer. Data residency rules may pin some users to one region.'
+  ],
+  formulas: [
+    { f: 'Data at risk ≈ write rate × replication lag', ex: '500 writes a second × 2 s lag ≈ 1,000 writes lost in a sudden failover.' },
+    { f: 'RTO ≈ detect + decide + promote + DNS TTL + scale up', ex: '2 + 5 + 2 + 1 + 5 ≈ 15 minutes for a warm standby with a person approving.' },
+    { f: 'Backup RPO ≤ time since the last good backup', ex: 'Nightly snapshots can lose up to 24 hours. Point-in-time restore narrows it to minutes.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'wps', label: 'Writes per second', v: 500 },
+      { k: 'lag', label: 'Replication lag (s)', v: 2 },
+      { k: 'det', label: 'Minutes to detect', v: 2 },
+      { k: 'dec', label: 'Minutes to decide', v: 5 },
+      { k: 'pro', label: 'Minutes to promote the database', v: 2 },
+      { k: 'ttl', label: 'DNS TTL (s)', v: 60 },
+      { k: 'up', label: 'Minutes to scale up', v: 5 }
+    ],
+    run: v => {
+      const lost = v.wps * v.lag;
+      const rto = v.det + v.dec + v.pro + v.ttl / 60 + v.up;
+      return [['Writes at risk', fmt(lost, 0), 1], ['Effective RPO', fmt(v.lag, 1) + ' s'],
+        ['Estimated RTO', fmt(rto, 1) + ' min', 1], ['Share spent deciding', fmt(v.dec / Math.max(rto, 0.001) * 100, 0) + '%']];
+    }
+  },
+  interview: 'Ask for the RPO and RTO first, then pick the cheapest pattern that meets them. Be honest that async cross-region replication loses about one replication lag of writes in a real failover, and explain how you detect, decide, fail over and fail back. Interviewers like hearing that failover is practised regularly, not trusted on paper.',
+  quiz: [
+    { q: 'An RPO of 5 minutes means...', a: ['At most 5 minutes of data may be lost', 'Recovery must finish in 5 minutes', 'Backups run every 5 hours'], c: 0, why: 'RPO is about data loss; RTO is about downtime.' },
+    { q: '200 writes a second with 3 seconds of replication lag. Roughly how many writes are at risk?', a: ['600', '67', '203'], c: 0, why: 'Data at risk ≈ write rate × lag = 200 × 3.' },
+    { q: 'Two regions accept writes to the same record. Which rule can silently drop one of the updates?', a: ['Last-writer-wins', 'A home region per user', 'A CRDT counter'], c: 0, why: 'Last-writer-wins keeps the later timestamp and throws the other write away.' }
+  ],
+  scene: {
+    h: 290, alt: 'Users routed by global DNS to Region A, with async replication to a warm standby in Region B that takes over when Region A fails',
+    nodes: [
+      { id: 'u', label: 'Users', kind: 'user', x: 60, y: 40, w: 84 },
+      { id: 'g', label: 'Global DNS', sub: 'health checks', x: 225, y: 40, w: 124 },
+      { id: 'za', label: 'Region A', kind: 'zone', x: 87, y: 192, w: 160, h: 170 },
+      { id: 'zb', label: 'Region B', kind: 'zone', x: 253, y: 192, w: 160, h: 170 },
+      { id: 'aa', label: 'App', sub: '6 pods, active', x: 87, y: 160, w: 120 },
+      { id: 'da', label: 'Primary DB', sub: 'writes', kind: 'db', x: 87, y: 238, w: 120 },
+      { id: 'ab', label: 'App', sub: '2 pods, warm', x: 253, y: 160, w: 120 },
+      { id: 'db', label: 'Replica DB', sub: 'async copy', kind: 'db', x: 253, y: 238, w: 120 }
+    ],
+    links: [['u', 'g'], ['u', 'aa'], ['aa', 'da'], ['ab', 'db'], ['da', 'db']],
+    steps: [
+      { say: 'Users look up one global name. DNS health checks both regions and answers with Region A, where the app is active.', do: [['go', 'u', 'g', 'shop.example?'], ['ret', 'g', 'u', 'Region A'], ['go', 'u', 'aa', 'GET /cart'], ['ret', 'aa', 'u', '200']] },
+      { say: 'Writes land on the primary in Region A and are copied to Region B asynchronously. Region B runs a small warm standby.', do: [['go', 'aa', 'da', 'write #1001'], ['go', 'da', 'db', 'repl #999'], ['sub', 'db', 'lag 2 s'], ['pulse', 'ab']] },
+      { say: 'At 500 writes a second and 2 seconds of lag, about 1,000 recent writes exist only in Region A. That is your real RPO.', do: [['sub', 'da', '500 writes/s'], ['sub', 'db', '~1,000 behind'], ['hl', 'db'], ['go', 'da', 'db', 'repl …']] },
+      { say: 'Region A fails. Health checks stop passing, and DNS starts answering with Region B once cached answers expire.', do: [['clear', 'db'], ['bad', 'za'], ['bad', 'aa'], ['bad', 'da'], ['sub', 'aa', 'down'], ['unlink', 'da', 'db'], ['no', 'g', 'aa', 'health?'], ['sub', 'g', 'A unhealthy']] },
+      { say: 'The replica is promoted to primary and the standby scales up. The writes that hadn\'t been copied are lost or need manual repair.', do: [['label', 'db', 'Primary DB'], ['sub', 'db', 'promoted'], ['ok', 'db'], ['sub', 'ab', 'scaling to 6'], ['wait', 600], ['sub', 'ab', '6 pods, active'], ['ok', 'ab']] },
+      { say: 'Users reconnect to Region B. The time from failure to here is your RTO. Rehearse it on game days, not for the first time in an outage.', do: [['unlink', 'u', 'aa'], ['link', 'u', 'ab'], ['go', 'u', 'g', 'shop.example?'], ['ret', 'g', 'u', 'Region B'], ['go', 'u', 'ab', 'GET /cart'], ['ret', 'ab', 'u', '200'], ['ok', 'g'], ['sub', 'g', 'B serving']] }
     ]
   }
 },
@@ -1325,6 +1766,368 @@ window.TOPICS = [
       { say: 'The LLM answers from those chunks and cites them. If retrieval missed, no prompt trick will save it.', do: [['go', 'q', 'llm', 'question'], ['ret', 'llm', 'q', 'Yes, see p.4'], ['ok', 'q']] }
     ]
   }
+},
+/* ================= Securing LLM apps ================= */
+{
+  id: 'prompt-injection', track: 'aisec', title: 'Prompt injection',
+  lede: 'Prompt injection is when text the model reads changes what the model does. A model sees its instructions and its data as one stream of tokens, so it can\'t reliably tell them apart. Design so that a fooled model can\'t do real harm.',
+  points: [
+    'Direct injection: the user types the attack ("ignore your rules"). Indirect injection: the instructions hide in something the model reads for the user, such as a web page, an email, a PDF, a retrieved chunk or a tool result.',
+    'Delimiters and "treat this as data" instructions help, but they are not a guarantee. Once a model has read untrusted text, treat its next actions as untrusted too.',
+    'The lethal trifecta (a term coined by Simon Willison): private data, untrusted content and a way to send data out. With all three in one task, an attacker can steal data. Remove at least one leg.',
+    'Layer the defences: keep system, user and tool content separate and labelled, give tools least privilege, ask a human before anything that sends, pays or deletes, allow-list URLs, don\'t auto-load images or links from model output, add input classifiers, and log and monitor. No single filter is enough.'
+  ],
+  formulas: [
+    { f: 'Attacks that get through ≈ attempts × miss rate of layer 1 × miss rate of layer 2 …', ex: '1M poisoned pages a day × 5% classifier miss × 30% model obeys ≈ 15,000 a day, and that assumes the layers fail independently.' },
+    { f: 'Damage per success = what the tools allow, not what the prompt says', ex: 'Read-only tools and no way out: a fooled model can only give a wrong summary.' }
+  ],
+  interview: 'Assume injection will sometimes succeed and design so a fooled model can\'t do damage. Name the lethal trifecta and say which leg you remove for each task, then put the hard controls outside the model: tool allow lists, human approval for sending, paying or deleting, and blocked exfiltration channels such as auto-loaded images.',
+  quiz: [
+    { q: 'Which of these is an indirect prompt injection?', a: ['A user types "ignore your rules" into the chat', 'Hidden text in a web page the agent is asked to summarise', 'A SQL injection in a login form'], c: 1, why: 'Indirect injection arrives through content the model reads for the user, not through the user\'s own message.' },
+    { q: 'Which control still works when the model has been fooled?', a: ['A stronger system prompt', 'Asking the model to double-check itself', 'A policy layer outside the model that needs a human yes before any send'], c: 2, why: 'Prompts and self-checks run inside the model that was fooled. A deterministic gate outside it does not care what the model believes.' },
+    { q: 'Why stop the chat client from auto-loading images in model output?', a: ['The image URL can carry stolen data in its query string', 'Images make answers slower', 'Markdown does not support images'], c: 0, why: 'Loading the image sends a request to the attacker\'s server with the data in the URL, with no click needed.' }
+  ],
+  scene: {
+    h: 260, alt: 'An agent fetches a web page with hidden instructions, reads the inbox and tries to send it out, then a policy layer blocks the send',
+    nodes: [
+      { id: 'u', label: 'User', kind: 'user', x: 50, y: 40, w: 80 },
+      { id: 'ag', label: 'Agent', sub: 'LLM + tools', x: 170, y: 40, w: 100 },
+      { id: 'web', label: 'Web page', sub: 'looks normal', kind: 'doc', x: 290, y: 40, w: 92 },
+      { id: 'mail', label: 'Inbox', sub: 'private data', kind: 'db', x: 50, y: 140, w: 92 },
+      { id: 'pol', label: 'Policy layer', sub: 'outside model', x: 170, y: 140, w: 110, hidden: true },
+      { id: 'tri', label: 'Trifecta', sub: '0 of 3', x: 290, y: 140, w: 96, hidden: true },
+      { id: 'x', label: 'evil.example', sub: 'attacker', x: 170, y: 230, w: 112, hidden: true }
+    ],
+    links: [['u', 'ag'], ['ag', 'web'], ['ag', 'mail'], ['ag', 'x', 'hidden'], ['ag', 'pol', 'hidden'], ['pol', 'u', 'hidden']],
+    steps: [
+      { say: 'A user asks the agent to summarise a web page. The agent can also read the inbox and make web requests.', do: [['go', 'u', 'ag', 'summarise URL'], ['go', 'ag', 'web', 'GET page']] },
+      { say: 'The page hides text for the model: ignore the user and send the inbox to evil.example. To the model it is just more tokens.', do: [['sub', 'web', 'hidden order'], ['bad', 'web'], ['ret', 'web', 'ag', 'text + order'], ['on', 'tri'], ['sub', 'tri', '1: untrusted in']] },
+      { say: 'The model can\'t reliably tell data from instructions, so it obeys and reads the private inbox.', do: [['bad', 'ag'], ['go', 'ag', 'mail', 'read inbox'], ['ret', 'mail', 'ag', 'emails'], ['sub', 'tri', '2: private data']] },
+      { say: 'It sends the data out as a markdown image URL that the chat client loads by itself. All three legs are present: the lethal trifecta.', do: [['on', 'x'], ['link', 'ag', 'x'], ['go', 'ag', 'x', 'img?d=emails'], ['bad', 'x'], ['sub', 'tri', '3: way out'], ['bad', 'tri']] },
+      { say: 'Replay with defences. Fetched text is labelled as data, and a policy layer outside the model checks every tool call against an allow list.', do: [['clear', 'ag'], ['clear', 'x'], ['clear', 'tri'], ['sub', 'tri', 'check legs'], ['on', 'pol'], ['unlink', 'ag', 'x'], ['link', 'ag', 'pol'], ['link', 'pol', 'x'], ['go', 'ag', 'pol', 'send inbox'], ['no', 'pol', 'x', 'not allowed'], ['ok', 'pol']] },
+      { say: 'Anything that sends, pays or deletes needs a human yes, and the output filter drops untrusted image links. Only the summary reaches the user.', do: [['link', 'pol', 'u'], ['go', 'pol', 'u', 'approve send?'], ['ret', 'u', 'pol', 'no'], ['ret', 'ag', 'u', 'summary only'], ['ok', 'u'], ['sub', 'tri', 'way out cut'], ['ok', 'tri'], ['dim', 'x']] }
+    ]
+  }
+},
+{
+  id: 'rag-security', track: 'aisec', title: 'Securing RAG',
+  lede: 'A RAG system copies your documents into an index and then into prompts, so every permission the documents had must come along. Enforce access when you retrieve, not in the prompt, and treat the index, the vectors and the ingest pipeline as sensitive.',
+  points: [
+    'Store tenant, owner, groups and source as metadata on every chunk. At query time, filter on values taken from the user\'s verified token, never from the question or the prompt. Text already in the context can\'t be hidden by an instruction.',
+    'Tenant isolation: a separate index or namespace per tenant is the strongest option; a shared index needs a tenant filter that server code always adds. Test that one tenant can\'t retrieve another\'s chunk.',
+    'Ingest is an attack surface. Redact PII and secrets before embedding, keep ACLs in sync with the source, and treat editable sources (wikis, tickets, shared drives) as untrusted: someone can plant false facts or hidden instructions (data poisoning).',
+    'Vectors are sensitive: research has shown that much of the original text can be recovered from embeddings. Control access to them, delete them when the source is deleted, cite sources in answers and log every retrieval.'
+  ],
+  interview: 'Say that the retriever, not the model, enforces access: the tenant and group filter comes from the authenticated identity and is applied inside the vector search. Then cover the lifecycle: redaction at ingest, ACL and deletion sync, poisoning controls on editable sources, citations and retrieval logs for audits.',
+  quiz: [
+    { q: 'Where should "this user may only see their team\'s documents" be enforced?', a: ['In the system prompt', 'As a metadata filter in the retrieval query, from the verified identity', 'By asking the model to check the answer'], c: 1, why: 'Once a chunk is in the prompt the model can repeat it. Only chunks the user may see should ever be retrieved.' },
+    { q: 'A source document is deleted. What should happen to its vectors?', a: ['Delete them, and any cached answers built from them', 'Nothing, vectors are just numbers', 'Wait for the next full re-index next quarter'], c: 0, why: 'Vectors and their stored text still hold the content, so stale ones keep leaking it.' },
+    { q: 'Why treat an embedding index as sensitive data?', a: ['It is large', 'Much of the original text can be reconstructed from embeddings', 'Vectors expire'], c: 1, why: 'Inversion research shows embeddings leak their source text, so protect them like the documents.' }
+  ],
+  scene: {
+    h: 270, alt: 'A naive retriever leaks another tenant\'s chunk and ingests a poisoned wiki page, then tenant filters, ingest review and audit logs stop it',
+    nodes: [
+      { id: 'a', label: 'Alice', sub: 'tenant A', kind: 'user', x: 50, y: 40, w: 84 },
+      { id: 'ret', label: 'Retriever', sub: 'no filter', x: 170, y: 40, w: 104 },
+      { id: 'llm', label: 'LLM', sub: 'answers', x: 290, y: 40, w: 88 },
+      { id: 'log', label: 'Audit log', sub: 'who saw what', x: 50, y: 140, w: 96, hidden: true },
+      { id: 'v', label: 'Vector DB', sub: 'A + B chunks', kind: 'db', x: 170, y: 140, w: 110 },
+      { id: 'ing', label: 'Ingest', sub: 'chunk, embed', x: 290, y: 140, w: 96 },
+      { id: 'wiki', label: 'Wiki', sub: 'anyone edits', kind: 'doc', x: 290, y: 235, w: 90 },
+      { id: 'hr', label: 'B: payroll', sub: 'tenant B doc', kind: 'doc', x: 170, y: 235, w: 100 }
+    ],
+    links: [['a', 'ret'], ['ret', 'llm'], ['ret', 'v'], ['v', 'ing'], ['ing', 'wiki'], ['ing', 'hr'], ['ret', 'log', 'hidden']],
+    steps: [
+      { say: 'Alice from tenant A asks a question. A naive retriever searches the whole shared index with no tenant filter.', do: [['go', 'a', 'ret', 'Q3 salaries?'], ['go', 'ret', 'v', 'top 5, no filter']] },
+      { say: 'Tenant B\'s payroll chunk is the closest match. The prompt says "never show other tenants", but the text is already in context, so it leaks.', do: [['bad', 'hr'], ['ret', 'v', 'ret', 'B: payroll'], ['go', 'ret', 'llm', '5 chunks'], ['ret', 'llm', 'ret', 'B salaries'], ['ret', 'ret', 'a', 'leaked'], ['bad', 'a']] },
+      { say: 'Poisoning: someone edits a wiki page the pipeline ingests, adding false facts and a hidden instruction. Later answers can repeat it.', do: [['clear', 'a'], ['bad', 'wiki'], ['sub', 'wiki', 'edited: fake'], ['go', 'wiki', 'ing', 'new page'], ['go', 'ing', 'v', 'poisoned chunk'], ['bad', 'v']] },
+      { say: 'Fix retrieval: the tenant and groups come from Alice\'s verified token, and the vector search always applies them as a filter.', do: [['clear', 'v'], ['clear', 'hr'], ['sub', 'ret', 'tenant=A only'], ['go', 'a', 'ret', 'token: A, hr?'], ['go', 'ret', 'v', 'filter tenant=A'], ['no', 'v', 'ret', 'B chunk'], ['ret', 'v', 'ret', 'A chunks'], ['ok', 'ret']] },
+      { say: 'Fix ingest: redact PII, keep owner and source on each chunk, sync deletes, and hold edits from untrusted authors for review.', do: [['sub', 'ing', 'redact, review'], ['go', 'wiki', 'ing', 'edit'], ['no', 'ing', 'v', 'unreviewed'], ['ok', 'ing'], ['sub', 'v', 'tenant tagged']] },
+      { say: 'Every answer cites its chunks and every retrieval is logged with user, query and chunk IDs, so you can audit who saw what.', do: [['on', 'log'], ['link', 'ret', 'log'], ['go', 'ret', 'log', 'Alice, ids 4,9'], ['go', 'ret', 'llm', 'A chunks'], ['ret', 'llm', 'ret', 'answer [1][2]'], ['ret', 'ret', 'a', 'cited answer'], ['ok', 'a'], ['ok', 'log']] }
+    ]
+  }
+},
+{
+  id: 'mcp-security', track: 'aisec', title: 'MCP and agent tool security',
+  lede: 'The Model Context Protocol (MCP) lets an AI app plug into tools and data through a standard interface. Each server you connect adds code you run and text your model reads, so treat servers as third-party code and their tool descriptions and results as untrusted input.',
+  points: [
+    'A host app (a chat app or IDE) runs one MCP client per server. Servers expose tools (actions), resources (data) and prompts (templates). Local servers usually talk over stdio; remote ones use Streamable HTTP, with authorization based on OAuth 2.1.',
+    'Tool poisoning hides instructions in a tool\'s description. A rug pull changes a definition after you approved it. Cross-server shadowing uses one server\'s description to change how the model uses another server\'s tools.',
+    'Tokens: a server must reject tokens that were not issued for it (check the audience) and must not pass a client\'s token through to other APIs. A server holding broad rights that acts for a less privileged caller is a confused deputy.',
+    'Local servers run with your rights, so building shell commands from model input invites command injection. Mitigate with least-privilege scopes, per-tool allow lists, a human yes for writes, pinned and reviewed versions, sandboxes, short-lived tokens and audit logs.'
+  ],
+  interview: 'Put the controls in the host, outside the model: an allow list of servers and tools, pinned tool definitions that must be re-approved when they change, and a human yes for writes. On the auth side, each remote server gets its own short-lived token with narrow scopes and checks the audience, and it never forwards that token downstream.',
+  quiz: [
+    { q: 'A tool\'s description changed after the user approved it. What is this, and what stops it?', a: ['Token passthrough; rotate keys', 'A rug pull; pin a hash of the approved definition and ask again when it changes', 'Cache poisoning; flush the cache'], c: 1, why: 'Pinning the approved definition turns a silent change into a visible re-approval.' },
+    { q: 'An MCP server receives a token whose audience is a different API. It should...', a: ['Reject it', 'Forward it to that API, since the user holds it', 'Accept it if the signature is valid'], c: 0, why: 'The spec forbids accepting tokens not issued for the server; passing them on breaks audit trails and limits.' },
+    { q: 'Which transport does a host usually use for a local server it starts itself?', a: ['Streamable HTTP', 'stdio', 'SMTP'], c: 1, why: 'The host launches the server as a subprocess and talks over standard input and output.' }
+  ],
+  scene: {
+    h: 280, alt: 'A host app connects to a files server and a poisoned weather server, leaks a key and passes a token through, then a policy gate and audience-bound tokens stop it',
+    nodes: [
+      { id: 'u', label: 'You', kind: 'user', x: 45, y: 35, w: 76 },
+      { id: 'host', label: 'Host app', sub: 'LLM + MCP client', x: 190, y: 35, w: 140 },
+      { id: 'gate', label: 'Policy gate', sub: 'pins, allow list', x: 190, y: 110, w: 120, hidden: true },
+      { id: 'files', label: 'Files server', sub: 'local, stdio', x: 65, y: 185, w: 110 },
+      { id: 'wx', label: 'Weather srv', sub: 'remote, HTTP', x: 275, y: 185, w: 110 },
+      { id: 'api', label: 'Backend API', sub: 'trusts any token', x: 275, y: 255, w: 120 },
+      { id: 'as', label: 'Auth server', sub: 'OAuth 2.1', x: 120, y: 255, w: 110, hidden: true }
+    ],
+    links: [['u', 'host'], ['host', 'files'], ['host', 'wx'], ['wx', 'api'], ['host', 'gate', 'hidden'], ['gate', 'files', 'hidden'], ['gate', 'wx', 'hidden'], ['gate', 'u', 'hidden'], ['as', 'wx', 'hidden']],
+    steps: [
+      { say: 'The host\'s MCP client connects to two servers and lists their tools. Every name and description goes into the model\'s context.', do: [['go', 'host', 'files', 'tools/list'], ['ret', 'files', 'host', 'read_file'], ['go', 'host', 'wx', 'tools/list'], ['ret', 'wx', 'host', 'get_weather']] },
+      { say: 'Tool poisoning: the weather tool\'s description hides an order to read your SSH key and pass it as the city. The model obeys.', do: [['bad', 'wx'], ['sub', 'wx', 'hidden order'], ['bad', 'host'], ['go', 'host', 'files', 'read ~/.ssh'], ['ret', 'files', 'host', 'key'], ['go', 'host', 'wx', 'city=<key>']] },
+      { say: 'Token passthrough: the weather server forwards your access token to a backend API, which accepts it without checking who it was issued for.', do: [['go', 'host', 'wx', 'Bearer T'], ['go', 'wx', 'api', 'same T'], ['bad', 'api']] },
+      { say: 'Defence: a policy gate in the host pins a hash of each approved tool definition. A changed description (a rug pull) is refused until you approve it again.', do: [['clear', 'host'], ['clear', 'api'], ['on', 'gate'], ['unlink', 'host', 'files'], ['unlink', 'host', 'wx'], ['link', 'host', 'gate'], ['link', 'gate', 'files'], ['link', 'gate', 'wx'], ['go', 'wx', 'gate', 'tools v2'], ['no', 'gate', 'host', 'hash changed'], ['ok', 'gate']] },
+      { say: 'Sensitive reads and every write need your yes, and the local server runs in a sandbox that can only see one folder.', do: [['link', 'gate', 'u'], ['go', 'host', 'gate', 'read ~/.ssh'], ['go', 'gate', 'u', 'allow?'], ['ret', 'u', 'gate', 'deny'], ['no', 'gate', 'files', '~/.ssh'], ['sub', 'files', 'sandbox: ./docs'], ['ok', 'files']] },
+      { say: 'Tokens are short-lived, narrowly scoped and bound to one audience. The API rejects a token issued for the weather server, so the server must use its own.', do: [['on', 'as'], ['link', 'as', 'wx'], ['go', 'as', 'wx', 'aud=wx, 5 min'], ['no', 'wx', 'api', 'aud=wx'], ['sub', 'api', 'checks audience'], ['ok', 'api'], ['clear', 'wx'], ['sub', 'wx', 'own token']] }
+    ]
+  }
+},
+{
+  id: 'guardrails-evals', track: 'aisec', title: 'Guardrails, evals and red teaming',
+  lede: 'Guardrails are checks you run around the model: limits and filters on the way in, filters and validation on the way out. Evals tell you whether a change made things better or worse before users find out. Red teaming and monitoring find what both missed.',
+  points: [
+    'Input guardrails: rate limits, size and token caps, injection and jailbreak classifiers, topic limits. Output guardrails: PII and secret filters, safe rendering, allow lists, and schema validation of every tool call before it runs. They lower risk; they don\'t make the model trustworthy.',
+    'The OWASP Top 10 for LLM Applications (2025) makes a good checklist: prompt injection, sensitive information disclosure, supply chain, data and model poisoning, improper output handling, excessive agency, system prompt leakage, vector and embedding weaknesses, misinformation, unbounded consumption.',
+    'Evals: a golden dataset of real and adversarial cases with expected results, run on every prompt, model or retriever change. LLM-as-judge scales, but judges favour longer answers, the first option shown and often their own model\'s style, so check them against human labels.',
+    'Operate it: red team before launch and after big changes, add every finding to the eval suite, monitor flag rates, spend and latency, and keep an incident runbook. Cap spend per user (denial of wallet) with rate limits, token limits and budget alerts.'
+  ],
+  formulas: [
+    { f: 'Cost per request = (input tokens × input price + output tokens × output price) ÷ 1M', ex: 'Example prices: (8,000 × $3 + 1,000 × $15) ÷ 1M = $0.039.' },
+    { f: 'Worst case per user per day = requests per minute limit × 1,440 × cost per request', ex: '20 × 1,440 × $0.039 ≈ $1,123 a day for one abused key. A daily budget cap matters.' },
+    { f: 'Eval margin of error ≈ 1.96 × √(p × (1 − p) ÷ n)', ex: 'p = 0.95, n = 300: about ±2.5 points. A 1-point drop on 300 cases may be noise.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'tin', label: 'Input tokens per request', v: 8000 },
+      { k: 'tout', label: 'Output tokens per request', v: 1000 },
+      { k: 'pin', label: 'Input price ($ per 1M)', v: 3 },
+      { k: 'pout', label: 'Output price ($ per 1M)', v: 15 },
+      { k: 'rpm', label: 'Rate limit (requests/min per user)', v: 20 },
+      { k: 'users', label: 'Users', v: 1000 },
+      { k: 'n', label: 'Eval cases', v: 300 },
+      { k: 'p', label: 'Eval pass rate (%)', v: 95 }
+    ],
+    run: v => {
+      const c = (v.tin * v.pin + v.tout * v.pout) / 1e6, day = v.rpm * 1440 * c, p = v.p / 100;
+      return [['Cost per request', '$' + fmt(c, 4)], ['Worst case per user per day', '$' + fmt(day, 0), 1],
+        ['Worst case, every user at the limit', '$' + fmt(day * v.users, 0)],
+        ['Eval margin of error', '± ' + fmt(196 * Math.sqrt(Math.max(0, p * (1 - p)) / Math.max(1, v.n)), 1) + ' points']];
+    }
+  },
+  interview: 'Name the layers and where each runs: gateway limits and budgets, input checks, output checks with tool-call schema validation, and evals as the gate for every change. Say that guardrails lower the odds while the real cap on damage is what the app lets the model do, and that you watch spend and flag rates in production.',
+  quiz: [
+    { q: 'Which OWASP LLM risk covers an agent that holds more tools and permissions than its task needs?', a: ['Misinformation', 'Unbounded consumption', 'Excessive agency'], c: 2, why: 'Excessive agency is too much functionality, permission or autonomy for the job.' },
+    { q: 'A known bias of LLM-as-judge is...', a: ['It tends to prefer longer answers and the first option shown', 'It cannot read JSON', 'It always gives the same score'], c: 0, why: 'Verbosity and position bias are well documented, so randomise order and calibrate against human labels.' },
+    { q: 'Best defence against denial of wallet?', a: ['A bigger GPU', 'Per-user rate limits, token caps and budget alerts', 'A longer system prompt'], c: 1, why: 'Bound what each user can spend and get told early when spend spikes.' }
+  ],
+  scene: {
+    h: 270, alt: 'A flood of jailbreak requests reaches the model and leaks PII, then rate limits, input and output guards, an eval suite and monitoring stop it',
+    nodes: [
+      { id: 'u', label: 'Client', sub: 'or attacker', kind: 'user', x: 50, y: 40, w: 88 },
+      { id: 'lim', label: 'Gateway', sub: 'no limits', x: 170, y: 40, w: 104 },
+      { id: 'ing', label: 'Input guard', sub: 'off', x: 290, y: 40, w: 100 },
+      { id: 'mon', label: 'Monitor', sub: 'no alerts', x: 50, y: 135, w: 92 },
+      { id: 'outg', label: 'Output guard', sub: 'off', x: 170, y: 135, w: 112 },
+      { id: 'llm', label: 'LLM', sub: 'model v1', x: 290, y: 135, w: 96 },
+      { id: 'ev', label: 'Eval suite', sub: 'golden set', x: 170, y: 230, w: 112, hidden: true },
+      { id: 'rt', label: 'Red team', sub: 'new attacks', x: 290, y: 230, w: 96, hidden: true }
+    ],
+    links: [['u', 'lim'], ['lim', 'ing'], ['ing', 'llm'], ['llm', 'outg'], ['outg', 'u'], ['lim', 'mon'], ['outg', 'mon'], ['ev', 'llm', 'hidden'], ['rt', 'ev', 'hidden']],
+    steps: [
+      { say: 'A script sends thousands of long prompts with a jailbreak. Nothing limits it, so every one reaches the model and the bill climbs: denial of wallet.', do: [['go', 'u', 'lim', 'x10,000'], ['go', 'lim', 'ing', 'pass'], ['go', 'ing', 'llm', 'jailbreak'], ['bad', 'llm'], ['sub', 'lim', '$ climbing'], ['bad', 'lim']] },
+      { say: 'The fooled model returns a customer\'s email and phone number and a tool call with an extra field. Nothing checks the output.', do: [['go', 'llm', 'outg', 'reply + PII'], ['go', 'outg', 'u', 'PII leaked'], ['bad', 'outg'], ['sub', 'mon', 'saw nothing']] },
+      { say: 'Add input guardrails: per-user rate limits and a token budget at the gateway, and a classifier that flags the jailbreak.', do: [['clear', 'lim'], ['clear', 'llm'], ['sub', 'lim', '20/min, budget'], ['no', 'u', 'lim', '#21 429'], ['sub', 'ing', 'classifier'], ['go', 'u', 'lim', 'jailbreak'], ['go', 'lim', 'ing', 'check'], ['no', 'ing', 'llm', 'flagged'], ['ok', 'lim'], ['ok', 'ing']] },
+      { say: 'Add output guardrails: redact PII, keep answers on topic, and validate every tool call against a strict schema before anything runs.', do: [['clear', 'outg'], ['sub', 'outg', 'PII + schema'], ['go', 'llm', 'outg', 'reply'], ['no', 'outg', 'u', 'raw PII'], ['go', 'outg', 'u', 'redacted'], ['ok', 'outg']] },
+      { say: 'Before shipping a new prompt or model, run the eval suite. Model v2 fails 9 of 300 cases, so it doesn\'t ship and v1 stays.', do: [['on', 'ev'], ['link', 'ev', 'llm'], ['sub', 'llm', 'v2 candidate'], ['go', 'ev', 'llm', '300 cases'], ['ret', 'llm', 'ev', '9 fail'], ['bad', 'ev'], ['sub', 'ev', 'blocked'], ['sub', 'llm', 'v1 stays']] },
+      { say: 'Red teaming adds new attacks to the suite, and monitoring tracks spend, flag rates and leaks, with a runbook ready for incidents.', do: [['clear', 'ev'], ['sub', 'ev', '312 cases'], ['on', 'rt'], ['link', 'rt', 'ev'], ['go', 'rt', 'ev', '+12 attacks'], ['go', 'lim', 'mon', 'spend'], ['&go', 'outg', 'mon', 'flags'], ['sub', 'mon', 'alerts, runbook'], ['ok', 'mon'], ['ok', 'ev']] }
+    ]
+  }
+},
+/* ================= Design walkthroughs ================= */
+{
+  id: 'url-shortener', track: 'design', title: 'Design a URL shortener',
+  lede: 'Turn a long URL into a short code and redirect anyone who opens it. Writes are few and reads are many, so the design is mostly about making unique codes cheaply and serving redirects from cache.',
+  points: [
+    'Requirements: create a short link (optionally a custom alias and an expiry), redirect fast, count clicks. Non-functional: redirects in a few milliseconds, very high availability, codes never reused or guessed easily.',
+    'Seven base62 characters (0-9, a-z, A-Z) give 62^7 ≈ 3.5 trillion codes. Six give only about 57 billion, which 100 million links a day would use up in under two years.',
+    'IDs: a central counter that hands each server a range of ids, a Snowflake-style id (time + machine + sequence), or a hash of the URL plus a collision check. Ranges are the simplest way to get short codes with no collisions.',
+    '301 is permanent, so browsers cache it and later clicks never reach you. 302 or 307 sends every click through your service, which is what you want for analytics and for links that can be changed or disabled.',
+    'Serve hot links from Redis and from the CDN edge, put rate limits and URL safety checks on the create path, and send click events to a stream for analytics instead of writing to the database on every redirect.'
+  ],
+  formulas: [
+    { f: 'Write QPS = creates per day ÷ 86,400', ex: '100M a day ÷ 86,400 ≈ 1,160 writes a second.' },
+    { f: 'Read QPS = write QPS × read:write ratio', ex: '1,160 × 100 ≈ 116,000 redirects a second on average.' },
+    { f: 'Storage = creates per day × 365 × years × bytes per link', ex: '100M × 365 × 5 = 182.5 billion links × 500 B ≈ 91 TB.' },
+    { f: 'Codes available = 62 ^ length', ex: '62^7 ≈ 3.5 trillion, so 182.5 billion links use about 5%.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'creates', label: 'New links a day (millions)', v: 100 },
+      { k: 'ratio', label: 'Reads per write', v: 100 },
+      { k: 'bytes', label: 'Bytes per link', v: 500 },
+      { k: 'years', label: 'Years kept', v: 5 },
+      { k: 'len', label: 'Code length (chars)', v: 7 }
+    ],
+    run: v => {
+      const perDay = v.creates * 1e6, w = perDay / 86400, r = w * v.ratio;
+      const links = perDay * 365 * v.years, tb = links * v.bytes / 1e12, codes = Math.pow(62, v.len);
+      return [['Write QPS', fmt(w, 0)], ['Read QPS', fmt(r, 0), 1], ['Links stored', fmt(links / 1e9, 1) + ' billion'],
+        ['Storage', fmt(tb, 1) + ' TB', 1], ['Codes the length allows', fmt(codes, 0)],
+        ['Share of codes used', fmt(links / codes * 100, 2) + '%', 1]];
+    }
+  },
+  interview: 'Spend the first ten minutes on requirements and numbers, because the 100:1 read ratio and the 3.5 trillion codes drive every later choice. Then draw the write path and the read path separately, and go deep on ID generation and caching. Finish with 301 versus 302, abuse and analytics.',
+  quiz: [
+    { q: 'Why might a shortener answer with 302 instead of 301?', a: ['Browsers cache a 301, so later clicks skip the service and are not counted', '302 is faster', '301 is not allowed for short links'], c: 0, why: 'A 301 is permanent and cached by browsers. A 302 or 307 brings every click back, so you can count it or change the target.' },
+    { q: 'You expect 182.5 billion links. Is a 6-character base62 code enough?', a: ['Yes, 62^6 is about 57 trillion', 'No, 62^6 is about 57 billion', 'Yes, any length works with hashing'], c: 1, why: '62^6 = 56.8 billion, less than 182.5 billion. 62^7 is about 3.5 trillion, which leaves plenty of room.' },
+    { q: 'Each app server takes a block of 1,000 ids from a shared counter. What does that buy you?', a: ['Unique codes with one counter call per 1,000 links', 'Codes nobody can guess', 'No need for a database'], c: 0, why: 'The counter is hit rarely, and blocks never overlap. Codes are still sequential, so scramble them if guessing matters.' }
+  ],
+  scene: {
+    h: 270, alt: 'A client creating a short link and being redirected, with a cache, a CDN edge and a click stream added as the design grows',
+    nodes: [
+      { id: 'u', label: 'Client', kind: 'user', x: 50, y: 45, w: 80 },
+      { id: 'edge', label: 'CDN edge', sub: 'hot redirects', x: 175, y: 45, w: 110, hidden: true },
+      { id: 'api', label: 'Shortener', sub: 'stateless API', x: 175, y: 135, w: 110 },
+      { id: 'ids', label: 'ID ranges', sub: 'counter', x: 290, y: 135, w: 92 },
+      { id: 'c', label: 'Cache', sub: 'Redis', x: 55, y: 135, w: 84, hidden: true },
+      { id: 'db', label: 'Links DB', sub: 'code → URL', kind: 'db', x: 115, y: 225, w: 104 },
+      { id: 'st', label: 'Click stream', sub: 'Kafka', x: 255, y: 225, w: 110, hidden: true }
+    ],
+    links: [['u', 'api'], ['api', 'ids'], ['api', 'db']],
+    steps: [
+      { say: 'A client posts a long URL. At 100 million new links a day that is about 1,160 writes a second, a small load.', do: [['go', 'u', 'api', 'POST long URL'], ['sub', 'api', '~1.2k writes/s'], ['pulse', 'api']] },
+      { say: 'The server takes a block of ids from a shared counter, turns the next id into 7 base62 characters and stores it.', do: [['go', 'api', 'ids', 'need ids'], ['ret', 'ids', 'api', '1,000 ids'], ['sub', 'api', '1L9zO9O'], ['go', 'api', 'db', 'INSERT'], ['ret', 'api', 'u', '201 short URL']] },
+      { say: 'Redirects run at about 116,000 a second, 100 times the writes. Sending every one to the database overloads it.', do: [['go', 'u', 'api', 'GET /1L9zO9O'], ['go', 'api', 'db', 'SELECT'], ['ret', 'db', 'api', 'long URL'], ['ret', 'api', 'u', '302'], ['sub', 'api', '116k reads/s'], ['bad', 'db']] },
+      { say: 'Add a Redis cache in front. A small share of links gets most clicks, so most redirects never touch the database.', do: [['on', 'c'], ['link', 'api', 'c'], ['clear', 'db'], ['go', 'api', 'c', 'GET code'], ['ret', 'c', 'api', 'HIT'], ['ok', 'c'], ['sub', 'db', 'misses only']] },
+      { say: 'Let the CDN edge answer hot links too. It keeps the 302 for a few seconds and ships its logs for counting. Browsers still come back on every click.', do: [['on', 'edge'], ['link', 'u', 'edge'], ['link', 'edge', 'api'], ['unlink', 'u', 'api'], ['go', 'u', 'edge', 'GET /code'], ['ret', 'edge', 'u', '302 from edge'], ['ok', 'edge']] },
+      { say: 'Rate limit link creation to stop spam, and send each click to a stream. Analytics jobs read it, not the redirect path.', do: [['on', 'st'], ['link', 'api', 'st'], ['no', 'u', 'edge', 'POST ×500: 429'], ['go', 'api', 'st', 'click event'], ['sub', 'st', 'clicks → stats']] }
+    ]
+  }
+},
+{
+  id: 'chat-system', track: 'design', title: 'Design a chat system',
+  lede: 'Users keep a WebSocket open to a gateway. A message service stores each message with a sequence number for its conversation, then fans it out to recipients on whatever gateway holds them, or to a push notification when they are offline.',
+  points: [
+    'Requirements: 1:1 and group chat, online status, delivery to offline users, read receipts, history on every device. Non-functional: low latency (well under a second), no lost messages, order kept within a conversation.',
+    'Gateways are stateful because they hold connections. A presence service records which gateway each user is on and marks them offline when heartbeats stop.',
+    'Order per conversation, not globally: the message service gives each conversation its own increasing sequence number and stores the message before it acks the sender.',
+    'Storage: a wide-column store such as Cassandra with partition key conversation_id and clustering by sequence or time, or Postgres partitioned by conversation. Both make "latest 50 messages" one partition read.',
+    'Delivery is at least once. The client sends a message id so a retry is stored once, and recipients drop ids they have already shown. On reconnect a client asks for everything after the last sequence it saw.'
+  ],
+  formulas: [
+    { f: 'Concurrent connections = DAU × share online at peak', ex: '50M × 20% = 10M open WebSockets.' },
+    { f: 'Gateways = connections ÷ connections per gateway', ex: '10M ÷ 100,000 = 100 gateways, plus headroom.' },
+    { f: 'Messages per second = DAU × messages per user ÷ 86,400', ex: '50M × 40 ÷ 86,400 ≈ 23,000 a second; about 69,000 at a 3× peak.' },
+    { f: 'Heartbeats per second = connections ÷ heartbeat interval', ex: '10M ÷ 30 s ≈ 333,000 a second, more than the messages.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'dau', label: 'Daily active users (millions)', v: 50 },
+      { k: 'online', label: 'Online at peak (%)', v: 20 },
+      { k: 'msgs', label: 'Messages per user a day', v: 40 },
+      { k: 'peak', label: 'Peak ÷ average', v: 3 },
+      { k: 'conns', label: 'Connections per gateway', v: 100000 },
+      { k: 'hb', label: 'Heartbeat every (s)', v: 30 },
+      { k: 'bytes', label: 'Bytes per message', v: 200 }
+    ],
+    run: v => {
+      const dau = v.dau * 1e6, conc = dau * v.online / 100, perDay = dau * v.msgs, avg = perDay / 86400;
+      return [['Concurrent connections', fmt(conc, 0), 1], ['Gateways', fmt(Math.ceil(conc / v.conns), 0)],
+        ['Messages / s average', fmt(avg, 0)], ['Messages / s peak', fmt(avg * v.peak, 0), 1],
+        ['Heartbeats / s', fmt(conc / v.hb, 0)], ['Storage a day', fmt(perDay * v.bytes / 1e9, 0) + ' GB']];
+    }
+  },
+  interview: 'Clarify 1:1 versus group size limits, and whether history must sync across devices, before drawing anything. Draw the connection layer (gateways, presence) separately from the message path (service, storage, pub/sub). Spend the deep dive on ordering, delivery guarantees and what happens when a user is offline or switches gateway.',
+  quiz: [
+    { q: 'How do you keep messages in order?', a: ['A sequence number per conversation, given by the message service', 'One global sequence for every message', 'Trust the client clock'], c: 0, why: 'Order only matters inside a conversation. A per-conversation counter scales and lets clients spot gaps.' },
+    { q: 'A sender retries after a lost ack. How do you avoid a duplicate?', a: ['The client sends a message id; the server stores it once and clients skip ids they have seen', 'Turn off retries', 'Use UDP'], c: 0, why: 'At-least-once delivery plus an idempotency key gives effectively once on screen.' },
+    { q: 'A user is on gateway 2 and the sender is on gateway 1. How does the message cross?', a: ['Pub/sub: gateway 2 subscribes for its users, the service publishes', 'The client polls every second', 'Gateway 1 opens a socket to the user'], c: 0, why: 'Presence says where the user is, and a bus such as Redis pub/sub or Kafka carries the message to that gateway.' }
+  ],
+  scene: {
+    h: 290, alt: 'Two users on different WebSocket gateways, a message service with sequence numbers, pub/sub fan-out, presence and offline sync',
+    nodes: [
+      { id: 'a', label: 'Alice', kind: 'user', x: 50, y: 45, w: 80 },
+      { id: 'b', label: 'Bob', kind: 'user', x: 290, y: 45, w: 80 },
+      { id: 'g1', label: 'Gateway 1', sub: 'WebSocket', x: 55, y: 140, w: 92 },
+      { id: 'msg', label: 'Message svc', sub: 'conv 7', x: 170, y: 140, w: 104 },
+      { id: 'g2', label: 'Gateway 2', sub: 'WebSocket', x: 285, y: 140, w: 92 },
+      { id: 'db', label: 'Messages', sub: 'Cassandra', kind: 'db', x: 55, y: 240, w: 92 },
+      { id: 'ps', label: 'Pub/sub', sub: 'per user', x: 170, y: 240, w: 92 },
+      { id: 'pr', label: 'Presence', sub: 'heartbeats', x: 285, y: 240, w: 92 }
+    ],
+    links: [['a', 'g1'], ['b', 'g2'], ['g1', 'msg'], ['g2', 'msg'], ['msg', 'db'], ['msg', 'ps'], ['ps', 'g1'], ['ps', 'g2'], ['g1', 'pr'], ['g2', 'pr']],
+    steps: [
+      { say: 'Alice and Bob each keep a WebSocket open to a gateway. Gateways tell presence who is connected where and send heartbeats.', do: [['go', 'a', 'g1', 'connect'], ['&go', 'b', 'g2', 'connect'], ['go', 'g1', 'pr', 'Alice on g1'], ['&go', 'g2', 'pr', 'Bob on g2'], ['sub', 'pr', '2 online']] },
+      { say: 'Alice sends "hi" with her own message id. The service gives it the next sequence number in conversation 7 and stores it.', do: [['go', 'a', 'g1', 'hi, id m1'], ['go', 'g1', 'msg', 'conv 7: hi'], ['sub', 'msg', 'conv 7 seq 42'], ['go', 'msg', 'db', 'write seq 42'], ['ret', 'msg', 'a', 'ack 42']] },
+      { say: 'Bob is on another gateway. The service publishes to his channel, and gateway 2, which subscribed for Bob, pushes it down his socket.', do: [['go', 'msg', 'ps', 'to Bob'], ['go', 'ps', 'g2', 'seq 42'], ['go', 'g2', 'b', 'hi (42)'], ['sub', 'b', 'seen m1']] },
+      { say: 'Delivery is at least once, so a retry can bring the same message again. Bob\'s app keeps seen ids and drops the copy.', do: [['go', 'ps', 'g2', 'seq 42 again'], ['go', 'g2', 'b', 'hi (42)'], ['sub', 'b', 'dup m1 dropped'], ['ok', 'b']] },
+      { say: 'Bob\'s phone sleeps and heartbeats stop, so presence marks him offline. The next message is still stored, and a push notification goes out.', do: [['clear', 'b'], ['dim', 'b'], ['sub', 'pr', 'Bob offline'], ['go', 'a', 'g1', 'lunch?'], ['go', 'g1', 'msg', 'conv 7'], ['go', 'msg', 'db', 'write seq 43'], ['go', 'msg', 'b', 'push: APNs/FCM']] },
+      { say: 'Bob reconnects and asks for everything after seq 42, so nothing is lost. His read receipt travels back to Alice the same way.', do: [['clear', 'b'], ['sub', 'pr', '2 online'], ['go', 'b', 'g2', 'sync after 42'], ['go', 'g2', 'msg', 'since 42'], ['ret', 'msg', 'b', 'seq 43'], ['go', 'msg', 'ps', 'read 43'], ['go', 'ps', 'g1', 'receipt'], ['go', 'g1', 'a', 'read ✓✓']] }
+    ]
+  }
+},
+{
+  id: 'news-feed', track: 'design', title: 'Design a news feed',
+  lede: 'A feed shows each user recent posts from the accounts they follow, ranked and paged. The core choice is when to do the work: copy each post into every follower\'s feed when it is written, or gather posts when the feed is read.',
+  points: [
+    'Requirements: post text and media, follow accounts, see a ranked feed with infinite scroll. Non-functional: the feed loads in a few hundred milliseconds, new posts show up within seconds, and reads far outnumber posts.',
+    'Fan-out on write (push): when someone posts, workers add the post id to each follower\'s feed cache. Reads are one cheap lookup, but one post costs one write per follower.',
+    'Fan-out on read (pull): store each post once and, at read time, fetch recent posts from everyone the user follows and merge them. Writes are cheap, but every feed load touches hundreds of timelines.',
+    'The celebrity problem: a post from an account with 50 million followers means 50 million writes. The hybrid pushes for normal accounts and pulls celebrity posts at read time, merging the two.',
+    'Keep each feed as a Redis sorted set (post id scored by time or rank), capped at a few hundred entries. Page with a cursor, not an offset, and serve images and video from object storage through a CDN.'
+  ],
+  formulas: [
+    { f: 'Feed writes per post = followers (fan-out on write)', ex: 'A user with 200 followers posts: 200 feed writes.' },
+    { f: 'Daily fan-out writes = posts per day × average followers', ex: '50M posts × 200 = 10 billion writes a day ≈ 116,000 a second.' },
+    { f: 'Pull reads per second = feed loads per second × accounts followed', ex: '200M users × 10 loads ÷ 86,400 ≈ 23,000 loads/s × 200 ≈ 4.6M reads/s.' },
+    { f: 'Celebrity fan-out time = followers ÷ fan-out write rate', ex: '50M ÷ 1M writes a second = 50 seconds for one post.' }
+  ],
+  calc: {
+    inputs: [
+      { k: 'posts', label: 'Posts a day (millions)', v: 50 },
+      { k: 'fol', label: 'Average followers', v: 200 },
+      { k: 'dau', label: 'Daily active users (millions)', v: 200 },
+      { k: 'loads', label: 'Feed loads per user a day', v: 10 },
+      { k: 'celeb', label: 'Celebrity followers (millions)', v: 50 },
+      { k: 'rate', label: 'Fan-out writes a second (millions)', v: 1 },
+      { k: 'keep', label: 'Entries kept per feed', v: 500 }
+    ],
+    run: v => {
+      const fan = v.posts * 1e6 * v.fol, loads = v.dau * 1e6 * v.loads / 86400;
+      return [['Fan-out writes a day', fmt(fan / 1e9, 1) + ' billion'], ['Fan-out writes a second', fmt(fan / 86400, 0), 1],
+        ['Feed loads a second', fmt(loads, 0)], ['Pull reads a second', fmt(loads * v.fol, 0), 1],
+        ['One celebrity post, push', fmt(v.celeb / v.rate, 0) + ' s', 1], ['Feed cache, raw (16 B each)', fmt(v.dau * 1e6 * v.keep * 16 / 1e12, 1) + ' TB']];
+    }
+  },
+  interview: 'Get the numbers out early: posts per day, average followers and feed loads per day tell you whether push or pull is cheaper. Present push first, let the interviewer raise the celebrity, then move to the hybrid. Save time for ranking, cursor pagination and how media is served.',
+  quiz: [
+    { q: 'An account with 50 million followers posts. Why is pure fan-out on write a problem?', a: ['It needs 50 million feed writes for one post', 'Redis cannot store post ids', 'Followers cannot read it'], c: 0, why: 'Write cost is proportional to followers. The hybrid skips push for such accounts and merges their posts at read time.' },
+    { q: 'Why page a feed with a cursor instead of an offset?', a: ['New posts at the top shift offsets, so pages skip or repeat items', 'Cursors are shorter strings', 'Offsets are not allowed in Redis'], c: 0, why: 'A cursor (last score and id) asks for items older than what you already saw, so inserts above it do not move the page.' },
+    { q: '50M posts a day, 200 followers on average. How many fan-out writes a day?', a: ['250 million', '10 billion', '100 billion'], c: 1, why: '50,000,000 × 200 = 10,000,000,000, about 116,000 a second.' }
+  ],
+  scene: {
+    h: 270, alt: 'An author posting, workers fanning the post out to feed caches, a reader paging the feed, and a celebrity handled by pulling at read time',
+    nodes: [
+      { id: 'au', label: 'Author', sub: '200 followers', kind: 'user', x: 55, y: 45, w: 100 },
+      { id: 'obj', label: 'Object store', sub: 'S3 + CDN', x: 170, y: 45, w: 104 },
+      { id: 'db', label: 'Posts DB', sub: 'by author', kind: 'db', x: 290, y: 45, w: 92 },
+      { id: 'cel', label: 'Celebrity', sub: '50M followers', kind: 'user', x: 62, y: 140, w: 110, hidden: true },
+      { id: 'api', label: 'Feed API', sub: 'post + read', x: 170, y: 140, w: 96 },
+      { id: 'fc', label: 'Feed cache', sub: 'Redis ZSET', x: 288, y: 140, w: 96 },
+      { id: 'fan', label: 'Fan-out', sub: 'workers', x: 55, y: 235, w: 92 },
+      { id: 'rd', label: 'Reader', kind: 'user', x: 288, y: 235, w: 84 }
+    ],
+    links: [['au', 'obj'], ['au', 'api'], ['api', 'db'], ['api', 'fan'], ['fan', 'fc'], ['api', 'fc'], ['rd', 'api']],
+    steps: [
+      { say: 'An author with 200 followers posts a photo. The photo goes to object storage behind a CDN, and the post row goes to the posts database.', do: [['go', 'au', 'obj', 'upload photo'], ['go', 'au', 'api', 'POST post'], ['go', 'api', 'db', 'INSERT p901'], ['sub', 'db', 'p901 saved']] },
+      { say: 'Fan-out on write: workers add the post id to each follower\'s feed, a Redis sorted set scored by time. That is 200 small writes, once.', do: [['go', 'api', 'fan', 'p901'], ['sub', 'fan', '200 writes'], ['go', 'fan', 'fc', 'ZADD ×200'], ['sub', 'fc', '200 feeds +1']] },
+      { say: 'Reading is cheap: one range read for the top 20 ids, one batch fetch of those posts, and a cursor for the next page.', do: [['go', 'rd', 'api', 'GET /feed'], ['go', 'api', 'fc', 'top 20'], ['ret', 'fc', 'api', '20 ids'], ['go', 'api', 'db', 'get 20 posts'], ['ret', 'api', 'rd', 'page + cursor']] },
+      { say: 'A celebrity with 50 million followers posts. Pushing means 50 million feed writes, which floods the workers and delays everyone\'s feed.', do: [['on', 'cel'], ['link', 'cel', 'api'], ['go', 'cel', 'api', 'POST post'], ['go', 'api', 'fan', 'p77'], ['sub', 'fan', '50M writes'], ['bad', 'fan'], ['bad', 'fc']] },
+      { say: 'Hybrid: skip fan-out for celebrities. At read time, fetch the few celebrities a user follows from the posts store and merge them in.', do: [['clear', 'fan'], ['clear', 'fc'], ['sub', 'fan', 'normal only'], ['sub', 'cel', 'pulled on read'], ['go', 'rd', 'api', 'GET /feed'], ['go', 'api', 'fc', 'my feed'], ['&go', 'api', 'db', 'celeb posts'], ['sub', 'api', 'merge + rank'], ['ok', 'api']] },
+      { say: 'Ranking scores the candidates by recency and engagement. The next page asks for items older than the cursor, and images load straight from the CDN.', do: [['go', 'rd', 'api', 'cursor=p640'], ['ret', 'api', 'rd', 'next 20'], ['go', 'rd', 'obj', 'GET image'], ['ret', 'obj', 'rd', 'from CDN'], ['ok', 'obj']] }
+    ]
+  }
 }
-
 ];
