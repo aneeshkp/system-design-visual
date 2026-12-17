@@ -1,0 +1,11 @@
+# GatewayClass: which controller implements Gateways of this class.
+# Owned by the platform / infrastructure team. Cluster-scoped.
+# The controllerName below is Envoy Gateway's; Istio uses istio.io/gateway-controller,
+# the AWS Gateway API controller uses application-networking.k8s.aws/gateway-api-controller.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  description: Shared Envoy-based gateways run by the platform team

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  # key/value pairs, handy as env vars
+  LOG_LEVEL: info
+  FEATURE_NEW_CHECKOUT: "true"     # quote booleans and numbers: ConfigMap values are strings
+  DB_HOST: db.example.internal
+  # a whole file, handy as a mounted volume
+  app.properties: |
+    cache.ttl.seconds=300
+    payments.timeout.ms=2000

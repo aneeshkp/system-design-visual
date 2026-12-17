@@ -1,0 +1,54 @@
+# Three Redis pods, each with its own disk. This shows identity + storage only:
+# it is NOT a replicated, failover-capable Redis (that needs Sentinel, Redis
+# Cluster or an operator). Uses the cluster's default StorageClass.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+spec:
+  serviceName: db                  # the headless Service that owns the pods' DNS names
+  replicas: 3
+  podManagementPolicy: OrderedReady  # db-0, then db-1, then db-2 (Parallel skips ordering)
+  updateStrategy:
+    type: RollingUpdate            # updates go in reverse order: db-2, db-1, db-0
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain            # deleting the StatefulSet keeps the data
+    whenScaled: Retain             # scaling down keeps db-2's PVC for when it comes back
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: redis
+          image: redis:7.4
+          args: ["--appendonly", "yes", "--dir", "/data"]   # persist every write to disk
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:            # one PVC per pod: data-db-0, data-db-1, data-db-2
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # storageClassName: gp3     # on EKS with the EBS CSI driver; omit to use the default
+        resources:
+          requests:
+            storage: 1Gi

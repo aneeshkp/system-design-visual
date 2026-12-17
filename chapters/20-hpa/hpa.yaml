@@ -1,0 +1,35 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: php-apache
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: php-apache
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50     # percent of the pods' CPU *request*
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0  # react to spikes right away
+      policies:
+        - type: Percent
+          value: 100                 # at most double...
+          periodSeconds: 15
+        - type: Pods
+          value: 4                   # ...or add 4 pods, whichever is more
+          periodSeconds: 15
+      selectPolicy: Max
+    scaleDown:
+      stabilizationWindowSeconds: 300  # use the highest recommendation of the last 5 min: no flapping
+      policies:
+        - type: Percent
+          value: 50                  # remove at most half the pods per minute
+          periodSeconds: 60

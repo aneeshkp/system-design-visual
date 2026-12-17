@@ -1,0 +1,40 @@
+# ReferenceGrant: lets routes in namespace "shop" send traffic to Services in
+# namespace "payments". Without it, a cross-namespace backendRef is refused.
+# It lives in the TARGET namespace, so the owner of the target opts in.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-shop-routes
+  namespace: payments
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: shop
+  to:
+    - group: ""
+      kind: Service
+      name: payments-api      # omit name to allow every Service in the namespace
+---
+# The route in "shop" that uses the grant above.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  parentRefs:
+    - name: public-gw
+      namespace: infra
+      sectionName: https
+  hostnames:
+    - shop.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /checkout
+      backendRefs:
+        - name: payments-api
+          namespace: payments
+          port: 8443

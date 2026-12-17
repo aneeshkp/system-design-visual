@@ -1,0 +1,21 @@
+# Needs an ingress controller. On minikube: `minikube addons enable ingress`.
+# On EKS, the AWS Load Balancer Controller uses ingressClassName: alb and
+# alb.ingress.kubernetes.io/* annotations instead.
+# (For new designs, the Gateway API's Gateway + HTTPRoute is the successor to Ingress.)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: web.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http

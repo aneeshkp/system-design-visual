@@ -1,0 +1,6 @@
+apiVersion: v2
+name: study-app
+description: A small web app chart for learning Helm (Deployment, Service, optional HPA)
+type: application
+version: 0.1.0          # chart version: bump when the chart changes
+appVersion: "1.27"      # version of the app it deploys (used as the default image tag)

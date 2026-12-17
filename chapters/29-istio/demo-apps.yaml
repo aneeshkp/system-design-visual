@@ -1,0 +1,95 @@
+# Small demo for the Istio examples: payments v1 and v2 behind one Service,
+# a "cart" client and an "other" client, each with its own ServiceAccount.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  labels:
+    istio-injection: enabled          # sidecar mode; for ambient use istio.io/dataplane-mode: ambient
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: payments, namespace: shop}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: cart, namespace: shop}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: other, namespace: shop}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+  namespace: shop
+  labels: {app: payments}
+spec:
+  selector: {app: payments}           # both versions sit behind one Service
+  ports:
+    - name: http                      # named port: Istio detects the protocol from it
+      port: 8080
+      targetPort: 5678
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: payments-v1, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: payments, version: v1}}
+  template:
+    metadata: {labels: {app: payments, version: v1}}
+    spec:
+      serviceAccountName: payments
+      containers:
+        - name: echo
+          image: hashicorp/http-echo:1.0
+          args: ["-text=payments v1"]
+          ports: [{containerPort: 5678}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: payments-v2, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: payments, version: v2}}
+  template:
+    metadata: {labels: {app: payments, version: v2}}
+    spec:
+      serviceAccountName: payments
+      containers:
+        - name: echo
+          image: hashicorp/http-echo:1.0
+          args: ["-text=payments v2"]
+          ports: [{containerPort: 5678}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cart, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: cart}}
+  template:
+    metadata: {labels: {app: cart}}
+    spec:
+      serviceAccountName: cart
+      containers:
+        - name: curl
+          image: curlimages/curl:8.10.1
+          command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: other, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: other}}
+  template:
+    metadata: {labels: {app: other}}
+    spec:
+      serviceAccountName: other
+      containers:
+        - name: curl
+          image: curlimages/curl:8.10.1
+          command: ["sleep", "infinity"]

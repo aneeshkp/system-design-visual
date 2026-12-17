@@ -1,0 +1,36 @@
+# Canary release: 90% of /api traffic to cart-v1, 10% to cart-v2.
+# Owned by the app team, in their own namespace (labelled gateway-access=public).
+# To promote, change the weights to 0 / 100 and apply again. Nothing is redeployed.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cart
+  namespace: shop
+spec:
+  parentRefs:
+    - name: public-gw
+      namespace: infra
+      sectionName: https
+  hostnames:
+    - shop.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: cart-v1
+          port: 8080
+          weight: 90
+        - name: cart-v2
+          port: 8080
+          weight: 10
+      timeouts:
+        request: 10s
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: shop-web
+          port: 80

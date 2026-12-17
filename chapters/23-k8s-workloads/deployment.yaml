@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5            # old ReplicaSets kept for `kubectl rollout undo`
+  selector:
+    matchLabels:
+      app: web                       # immutable after creation
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1                    # at most 4 pods during a rollout
+      maxUnavailable: 0              # never drop below 3 ready pods: zero downtime
+  minReadySeconds: 5                 # a new pod must stay ready 5s before it counts
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: web
+          image: nginx:1.27          # change to nginx:1.28 to trigger a rolling update
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:                # what the scheduler reserves
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi          # OOM-killed above this; CPU limit left off to avoid throttling
+          readinessProbe:            # gates traffic: not ready = removed from Service endpoints
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:             # restarts a stuck container; keep it cheap and lenient
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:                 # give endpoints/load balancers time to stop sending traffic
+              exec:
+                command: ["sh", "-c", "sleep 5"]

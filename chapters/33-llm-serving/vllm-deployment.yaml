@@ -1,0 +1,66 @@
+# A single-GPU vLLM server. Study example: pin the image tag you have tested,
+# and create the Secret yourself:
+#   kubectl create secret generic hf-token --from-literal=token=<your token>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-llama3-8b
+  labels: { app: vllm-llama3-8b }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: vllm-llama3-8b }
+  template:
+    metadata:
+      labels: { app: vllm-llama3-8b }
+    spec:
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest   # pin a tested version in real use
+          args:
+            - --model=meta-llama/Meta-Llama-3-8B-Instruct
+            - --max-model-len=8192
+            - --gpu-memory-utilization=0.90
+            - --enable-prefix-caching
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hf-token, key: token }
+          ports:
+            - { name: http, containerPort: 8000 }
+          resources:
+            limits: { nvidia.com/gpu: 1 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 60        # loading weights can take minutes
+          volumeMounts:
+            - { name: cache, mountPath: /root/.cache/huggingface }
+      volumes:
+        - name: cache
+          emptyDir: {}                  # use a PVC so restarts don't re-download
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-llama3-8b
+spec:
+  selector: { app: vllm-llama3-8b }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# Scale on requests waiting in vLLM's queue (KEDA reads it from Prometheus).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm-llama3-8b
+spec:
+  scaleTargetRef: { name: vllm-llama3-8b }
+  minReplicaCount: 1                    # keep one warm; cold starts are slow
+  maxReplicaCount: 8
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring:9090
+        query: sum(vllm:num_requests_waiting{model_name="meta-llama/Meta-Llama-3-8B-Instruct"})
+        threshold: "5"

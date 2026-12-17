@@ -1,0 +1,24 @@
+# The certificate you want. cert-manager keeps tls.crt/tls.key in the Secret
+# "shop-example-com-tls" valid and renews it before expiry.
+# (Alternatively annotate a Gateway or Ingress with cert-manager.io/cluster-issuer
+#  and cert-manager creates this Certificate for you.)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shop-example-com
+  namespace: shop
+spec:
+  secretName: shop-example-com-tls       # referenced by the Gateway listener / Ingress tls
+  issuerRef:
+    name: letsencrypt-staging            # switch to letsencrypt-prod once staging works
+    kind: ClusterIssuer
+    group: cert-manager.io
+  commonName: shop.example.com
+  dnsNames:
+    - shop.example.com
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always               # new key on every renewal
+  # duration and renewBefore are set by the ACME server for Let's Encrypt (90 days);
+  # cert-manager renews at 2/3 of the lifetime by default (about day 60).

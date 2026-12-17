@@ -1,0 +1,46 @@
+# Default values. Override with -f my-values.yaml (later files win) and --set (wins over files).
+# Never put real secrets in values files; reference an existing Secret instead.
+
+replicaCount: 2
+
+image:
+  repository: nginx
+  tag: ""                  # empty = use .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+containerPort: 80
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+probes:
+  path: /
+
+# Plain, non-secret settings rendered as env vars
+env:
+  LOG_LEVEL: info
+
+# Name of an existing Secret to load as env vars (created outside the chart,
+# e.g. by External Secrets Operator). Empty = none.
+existingSecret: ""
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []

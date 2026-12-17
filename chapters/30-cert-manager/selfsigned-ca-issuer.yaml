@@ -1,0 +1,65 @@
+# A private CA chain for internal mTLS (service-to-service, databases, webhooks):
+#   1. a self-signed bootstrap issuer
+#   2. a root CA certificate it signs (kept in a Secret in the cert-manager namespace)
+#   3. a CA ClusterIssuer that signs workload certificates with that root
+#   4. an example workload certificate usable for both server and client auth
+# In production, prefer an intermediate CA, or AWS Private CA via its cert-manager
+# issuer, and distribute the root with trust-manager.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: internal-root-ca
+  namespace: cert-manager                 # ClusterIssuer CA secrets live in the cluster resource namespace
+spec:
+  isCA: true
+  commonName: internal-root-ca
+  secretName: internal-root-ca
+  duration: 87600h                        # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: internal-ca
+spec:
+  ca:
+    secretName: internal-root-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: payments-mtls
+  namespace: shop
+spec:
+  secretName: payments-mtls               # tls.crt, tls.key and ca.crt
+  duration: 2160h                         # 90 days
+  renewBefore: 720h                       # renew 30 days before expiry
+  commonName: payments.shop.svc
+  dnsNames:
+    - payments.shop.svc
+    - payments.shop.svc.cluster.local
+  usages:
+    - server auth
+    - client auth
+    - digital signature
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: internal-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

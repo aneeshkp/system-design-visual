@@ -1,0 +1,108 @@
+# Multi-node vLLM serving with LeaderWorkerSet (pattern from the LWS vLLM guide).
+# 2 replicas (model copies) x size 3 (1 leader + 2 workers) = 6 pods, 8 GPUs each.
+# Inside a pod: tensor parallel across 8 GPUs. Across the 3 pods: pipeline parallel.
+#
+# PLACEHOLDERS: model name, image tag, GPU count/type. Needs GPU nodes with the
+# NVIDIA device plugin, and a Secret "hf-token" if the model is gated.
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: vllm
+spec:
+  replicas: 2                      # number of groups (model replicas)
+  leaderWorkerTemplate:
+    size: 3                        # pods per group, leader included
+    restartPolicy: RecreateGroupOnPodRestart   # one pod fails -> the whole group is recreated
+    leaderTemplate:
+      metadata:
+        labels:
+          role: leader
+      spec:
+        containers:
+          - name: vllm-leader
+            image: vllm/vllm-openai:latest     # pin a specific version in real use
+            env:
+              - name: MODEL
+                value: CHANGE_ME/model-name      # e.g. an org/model id on Hugging Face
+              - name: HF_TOKEN
+                valueFrom:
+                  secretKeyRef:
+                    name: hf-token
+                    key: token
+                    optional: true
+            command: ["sh", "-c"]
+            args:
+              # Start the Ray head, wait for LWS_GROUP_SIZE nodes, then serve.
+              - |
+                bash /vllm-workspace/examples/online_serving/multi-node-serving.sh leader --ray_cluster_size=$LWS_GROUP_SIZE;
+                python3 -m vllm.entrypoints.openai.api_server --port 8080 --model "$MODEL" \
+                  --tensor-parallel-size 8 --pipeline-parallel-size $LWS_GROUP_SIZE
+            ports:
+              - containerPort: 8080
+            readinessProbe:
+              tcpSocket:
+                port: 8080
+              initialDelaySeconds: 15
+              periodSeconds: 10
+            resources:
+              limits:
+                nvidia.com/gpu: "8"
+                memory: 1124Gi
+                ephemeral-storage: 800Gi
+              requests:
+                ephemeral-storage: 800Gi
+                cpu: "125"
+            volumeMounts:
+              - name: dshm
+                mountPath: /dev/shm
+        volumes:
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 15Gi
+    workerTemplate:
+      spec:
+        containers:
+          - name: vllm-worker
+            image: vllm/vllm-openai:latest
+            command: ["sh", "-c"]
+            args:
+              # LWS injects LWS_LEADER_ADDRESS (the leader's stable DNS name) into every pod.
+              - bash /vllm-workspace/examples/online_serving/multi-node-serving.sh worker --ray_address=$LWS_LEADER_ADDRESS
+            env:
+              - name: HF_TOKEN
+                valueFrom:
+                  secretKeyRef:
+                    name: hf-token
+                    key: token
+                    optional: true
+            resources:
+              limits:
+                nvidia.com/gpu: "8"
+                memory: 1124Gi
+                ephemeral-storage: 800Gi
+              requests:
+                ephemeral-storage: 800Gi
+                cpu: "125"
+            volumeMounts:
+              - name: dshm
+                mountPath: /dev/shm
+        volumes:
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 15Gi
+---
+# Clients (or an inference gateway) talk only to leaders.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-leader
+spec:
+  selector:
+    leaderworkerset.sigs.k8s.io/name: vllm
+    role: leader
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

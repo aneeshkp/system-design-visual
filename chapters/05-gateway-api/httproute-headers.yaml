@@ -1,0 +1,48 @@
+# Header- and method-based routing, plus request header changes and mirroring.
+# Testers send "x-canary: true" and always reach v2, whatever the weights are.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cart-by-header
+  namespace: shop
+spec:
+  parentRefs:
+    - name: public-gw
+      namespace: infra
+      sectionName: https
+  hostnames:
+    - shop.example.com
+  rules:
+    # Rule 1: explicit opt-in to the canary (more specific matches win).
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+          headers:
+            - name: x-canary
+              value: "true"
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            add:
+              - name: x-routed-by
+                value: gateway-canary-rule
+      backendRefs:
+        - name: cart-v2
+          port: 8080
+    # Rule 2: read-only GETs on /api/catalog are mirrored to v2 for shadow testing.
+    # Responses from the mirror are discarded.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/catalog
+          method: GET
+      filters:
+        - type: RequestMirror
+          requestMirror:
+            backendRef:
+              name: cart-v2
+              port: 8080
+      backendRefs:
+        - name: cart-v1
+          port: 8080

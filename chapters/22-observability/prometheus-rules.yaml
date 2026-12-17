@@ -1,0 +1,87 @@
+# ILLUSTRATIVE SLO alerts for a "checkout" service, as a Prometheus Operator
+# PrometheusRule (kube-prometheus-stack installs the CRD). Metric names assume
+# the OpenTelemetry/Prometheus HTTP server conventions:
+#   http_server_request_duration_seconds_bucket / _count  with labels
+#   service, http_response_status_code
+# Adjust names and labels to what your services actually export.
+#
+# SLOs (30-day window):
+#   availability: 99.9% of requests are not 5xx          -> error budget 0.1%
+#   latency:      99% of requests finish in under 500 ms
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: checkout-slo
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack   # must match your Prometheus ruleSelector
+spec:
+  groups:
+    - name: checkout-slo.recording
+      interval: 30s
+      rules:
+        # Error ratio over several windows (recording rules keep alerts cheap)
+        - record: checkout:error_ratio:rate5m
+          expr: |
+            sum(rate(http_server_request_duration_seconds_count{service="checkout",http_response_status_code=~"5.."}[5m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{service="checkout"}[5m]))
+        - record: checkout:error_ratio:rate1h
+          expr: |
+            sum(rate(http_server_request_duration_seconds_count{service="checkout",http_response_status_code=~"5.."}[1h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{service="checkout"}[1h]))
+        - record: checkout:error_ratio:rate30m
+          expr: |
+            sum(rate(http_server_request_duration_seconds_count{service="checkout",http_response_status_code=~"5.."}[30m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{service="checkout"}[30m]))
+        - record: checkout:error_ratio:rate6h
+          expr: |
+            sum(rate(http_server_request_duration_seconds_count{service="checkout",http_response_status_code=~"5.."}[6h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{service="checkout"}[6h]))
+        # p99 latency from histogram buckets
+        - record: checkout:latency_p99:5m
+          expr: |
+            histogram_quantile(0.99,
+              sum by (le) (rate(http_server_request_duration_seconds_bucket{service="checkout"}[5m])))
+
+    - name: checkout-slo.alerts
+      rules:
+        # Multi-window, multi-burn-rate (Google SRE workbook).
+        # Burn rate 14.4 for 1h spends 2% of a 30-day budget: page now.
+        - alert: CheckoutErrorBudgetFastBurn
+          expr: |
+            checkout:error_ratio:rate1h > (14.4 * 0.001)
+            and
+            checkout:error_ratio:rate5m > (14.4 * 0.001)
+          for: 2m
+          labels:
+            severity: page
+          annotations:
+            summary: "checkout is burning its error budget about 14x too fast"
+            description: "5xx ratio {{ $value | humanizePercentage }} over 1h; SLO allows 0.1%."
+            runbook_url: https://runbooks.example.com/checkout/error-budget
+        # Burn rate 6 for 6h spends 5% of the budget: page, less urgent.
+        - alert: CheckoutErrorBudgetSlowBurn
+          expr: |
+            checkout:error_ratio:rate6h > (6 * 0.001)
+            and
+            checkout:error_ratio:rate30m > (6 * 0.001)
+          for: 15m
+          labels:
+            severity: ticket
+          annotations:
+            summary: "checkout error budget burning steadily"
+            runbook_url: https://runbooks.example.com/checkout/error-budget
+        # Latency symptom users feel
+        - alert: CheckoutLatencyP99High
+          expr: checkout:latency_p99:5m > 0.5
+          for: 10m
+          labels:
+            severity: page
+          annotations:
+            summary: "checkout p99 latency above 500 ms for 10 minutes"
+            description: "p99 is {{ $value | humanizeDuration }}. Open a slow trace to find the hop."
+            runbook_url: https://runbooks.example.com/checkout/latency

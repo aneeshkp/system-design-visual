@@ -1,0 +1,11 @@
+# Require mTLS for every workload in the "shop" namespace: plain-text
+# connections to these pods are rejected. (Put it in istio-system to apply mesh-wide.)
+# Roll out with mode PERMISSIVE first, check that all clients are in the mesh, then STRICT.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: shop
+spec:
+  mtls:
+    mode: STRICT

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" data-chapter="serviceaccounts" data-base="../../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>25. ServiceAccounts and RBAC · System design, animated</title>
+<meta name="claude:search" content="An interactive textbook on system design, Kubernetes and AI inference, read chapter by chapter, where every idea is an animated diagram you can play or step through. Chapters run from DNS, proxies, load balancing, Gateway API, JWT, OAuth, sessions and authorization through databases, scaling math, Secrets, ServiceAccounts, StatefulSets, LeaderWorkerSet, Helm, Istio and cert-manager to LLM model sizing, prefill and decode, LLM serving and RAG. Each chapter has formulas, calculators, an interview angle and a quiz, like flashcards.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div id="home">
+<header class="hero band">
+  <div class="wrap">
+    <div>
+      <h1>System design, animated</h1>
+      <p class="lede">Study one chapter at a time. Every chapter has a diagram you can play or step through, a plain explanation, an interview angle and a quick quiz. The math chapters add formulas to remember and a calculator.</p>
+      <p class="cta"><a class="btn pri" id="go" href="#dns">Start chapter 1</a> <a class="btn lite" href="#cheat-sheet">Formula cheat sheet</a></p>
+      <p class="meta"><strong id="prog">0 of 0</strong> chapters marked studied · <a href="https://github.com/aneeshkp/system-design-visual">Notes and runnable examples on GitHub</a></p>
+    </div>
+    <div id="hero-stage"></div>
+  </div>
+</header>
+
+<section class="map band" id="chapters">
+  <div class="wrap">
+    <h2>Chapters</h2>
+    <div class="find">
+      <input id="find" type="search" placeholder="Filter chapters, for example jwt or kv cache" aria-label="Filter chapters">
+      <span class="nores" id="nores">No chapter matches that yet.</span>
+    </div>
+    <div class="tracks" id="tracks"></div>
+  </div>
+</section>
+
+<section class="band next" id="next">
+  <div class="wrap">
+    <h2>Coming next</h2>
+    <p>The guide is built to keep growing. These chapters are queued up:</p>
+    <ul id="next-list"></ul>
+    <p>To add a chapter, append one object to <code>site/topics.js</code>: nodes, steps, an interview angle and a quiz, plus optional formulas and a calculator. The animation engine draws the rest.</p>
+  </div>
+</section>
+</div>
+
+<main id="topics"></main>
+
+<section class="band sheet" id="sheet" hidden>
+  <div class="wrap">
+    <nav class="cbar"><a href="#home">All chapters</a><span>Appendix</span></nav>
+    <h2>Formula cheat sheet</h2>
+    <p class="lede">Every formula from the chapters on one page. Tap a heading to open its chapter and calculator.</p>
+    <div id="cheat"></div>
+  </div>
+</section>
+
+<script src="../../topics.js"></script>
+<script src="../../engine.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input:not([id^=done-]),textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

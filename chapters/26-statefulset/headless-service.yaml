@@ -1,0 +1,16 @@
+# Headless Service: no virtual IP. DNS returns one A record per ready pod, and
+# each pod gets its own name: db-0.db.<namespace>.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  labels:
+    app: db
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true   # peers can find each other while bootstrapping
+  selector:
+    app: db
+  ports:
+    - name: redis
+      port: 6379

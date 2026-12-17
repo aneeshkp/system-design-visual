@@ -1,0 +1,55 @@
+# Runs as the "reporter" ServiceAccount and lists pods using a projected,
+# audience-bound, short-lived token that the kubelet rotates.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reporter
+  namespace: team
+spec:
+  serviceAccountName: reporter
+  automountServiceAccountToken: false     # we project our own token below
+  containers:
+    - name: app
+      image: curlimages/curl:8.10.1
+      command: ["sh", "-c"]
+      args:
+        - |
+          TOKEN=$(cat /var/run/secrets/tokens/api-token)
+          CACERT=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          API=https://kubernetes.default.svc
+          echo "list pods (allowed):"
+          curl -s --cacert $CACERT -H "Authorization: Bearer $TOKEN" \
+            $API/api/v1/namespaces/team/pods | grep -E '"(kind|name)"' | head -4
+          echo "get secrets (forbidden):"
+          curl -s --cacert $CACERT -H "Authorization: Bearer $TOKEN" \
+            $API/api/v1/namespaces/team/secrets | grep -E '"(code|reason)"'
+          sleep 3600
+      volumeMounts:
+        - name: api-token
+          mountPath: /var/run/secrets/tokens
+          readOnly: true
+        - name: kube-ca
+          mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          readOnly: true
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+  volumes:
+    - name: api-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              path: api-token
+              audience: https://kubernetes.default.svc.cluster.local  # must match an API server audience
+              expirationSeconds: 3600    # kubelet refreshes at ~80% of lifetime
+    - name: kube-ca
+      projected:
+        sources:
+          - configMap:
+              name: kube-root-ca.crt     # published into every namespace
+              items:
+                - key: ca.crt
+                  path: ca.crt

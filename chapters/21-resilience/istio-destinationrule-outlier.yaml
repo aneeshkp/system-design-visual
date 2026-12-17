@@ -1,0 +1,26 @@
+# Istio's circuit breaking lives in a DestinationRule:
+#  - connectionPool caps concurrency (a bulkhead): excess requests fail fast with 503 + UO flag
+#  - outlierDetection ejects individual bad pods from the load-balancing pool
+# Assumes a "payments" Service in the "shop" namespace with sidecar or waypoint injection.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: payments
+  namespace: shop
+spec:
+  host: payments.shop.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 100
+        connectTimeout: 1s
+      http:
+        http1MaxPendingRequests: 50      # queue beyond this -> immediate 503 (fail fast)
+        http2MaxRequests: 200            # max concurrent requests to the whole host
+        maxRequestsPerConnection: 0      # 0 = unlimited (keep-alive)
+        maxRetries: 3                    # cluster-wide cap on concurrent retries (a retry budget)
+    outlierDetection:
+      consecutive5xxErrors: 5            # like the breaker's failure threshold, but per pod
+      interval: 10s                      # how often hosts are evaluated
+      baseEjectionTime: 30s              # ejected for 30s, longer each repeat
+      maxEjectionPercent: 50             # never eject more than half the pods

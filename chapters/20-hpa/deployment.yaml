@@ -1,0 +1,36 @@
+# php-apache sample from the Kubernetes HPA walkthrough. Each request burns CPU,
+# which makes it a good target for CPU-based autoscaling.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: php-apache
+  labels:
+    app: php-apache
+spec:
+  replicas: 2            # HPA owns this after it is created; keep it out of GitOps diffs
+  selector:
+    matchLabels:
+      app: php-apache
+  template:
+    metadata:
+      labels:
+        app: php-apache
+    spec:
+      containers:
+        - name: php-apache
+          image: registry.k8s.io/hpa-example
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 200m      # HPA's "50% CPU" means 50% of THIS number (100m)
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          readinessProbe:    # new pods only join the Service once ready
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 5

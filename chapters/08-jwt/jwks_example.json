@@ -1,0 +1,22 @@
+{
+  "_comment": "Example JWKS document shape only. Every value below is a fake placeholder and is not a usable key. A real one is served at a URL like https://auth.example.com/.well-known/jwks.json and holds PUBLIC keys only.",
+  "keys": [
+    {
+      "kty": "RSA",
+      "use": "sig",
+      "alg": "RS256",
+      "kid": "example-key-2026-01",
+      "n": "FAKE_MODULUS_CHANGE_ME_base64url_of_the_rsa_modulus_goes_here",
+      "e": "AQAB"
+    },
+    {
+      "kty": "EC",
+      "use": "sig",
+      "alg": "ES256",
+      "kid": "example-key-2026-02",
+      "crv": "P-256",
+      "x": "FAKE_X_COORDINATE_CHANGE_ME",
+      "y": "FAKE_Y_COORDINATE_CHANGE_ME"
+    }
+  ]
+}

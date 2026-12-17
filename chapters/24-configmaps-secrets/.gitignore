@@ -1,0 +1,4 @@
+# Keep real secret material out of git. Name local files with real values
+# like db.secret.yaml so they are ignored; commit only placeholders.
+*.secret.yaml
+*.key

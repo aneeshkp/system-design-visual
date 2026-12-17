@@ -1,0 +1,30 @@
+# ILLUSTRATIVE ONLY: scale a queue worker on SQS queue depth with KEDA.
+# Requires KEDA installed (https://keda.sh) and a Deployment named queue-worker.
+# Every value marked CHANGE_ME is a placeholder.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: aws-pod-identity
+spec:
+  podIdentity:
+    provider: aws          # use the KEDA operator's IRSA / EKS Pod Identity role, no static keys
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: queue-worker
+spec:
+  scaleTargetRef:
+    name: queue-worker     # CHANGE_ME: your Deployment
+  minReplicaCount: 0       # scale to zero when the queue is empty
+  maxReplicaCount: 50
+  pollingInterval: 15
+  cooldownPeriod: 300
+  triggers:
+    - type: aws-sqs-queue
+      authenticationRef:
+        name: aws-pod-identity
+      metadata:
+        queueURL: https://sqs.us-east-1.amazonaws.com/111122223333/CHANGE_ME-queue
+        queueLength: "20"  # target messages per replica: 200 messages -> 10 replicas
+        awsRegion: us-east-1

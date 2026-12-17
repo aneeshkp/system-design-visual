@@ -1,0 +1,23 @@
+# Timeouts and retries for calls to payments, applied by the caller's proxy.
+# Only retry operations that are safe to repeat; for POST /charge send an
+# Idempotency-Key so the payments service can de-duplicate.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: payments
+  namespace: shop
+spec:
+  hosts:
+    - payments.shop.svc.cluster.local
+  http:
+    - route:
+        - destination:
+            host: payments.shop.svc.cluster.local
+            port:
+              number: 8080
+      timeout: 4s                        # overall deadline, retries included
+      retries:
+        attempts: 2
+        perTryTimeout: 1500ms            # 2 tries x 1.5s fits inside the 4s deadline
+        retryOn: connect-failure,refused-stream,unavailable,cancelled,503   # numeric codes are allowed
+        # Envoy backs off between retries with jitter (25 ms base by default).

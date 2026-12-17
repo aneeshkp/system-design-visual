@@ -1,0 +1,17 @@
+Release "{{ .Release.Name }}" (revision {{ .Release.Revision }}) of {{ .Chart.Name }} {{ .Chart.Version }} is deployed to namespace "{{ .Release.Namespace }}".
+
+{{- if .Values.autoscaling.enabled }}
+Autoscaling is ON: {{ .Values.autoscaling.minReplicas }}-{{ .Values.autoscaling.maxReplicas }} replicas at {{ .Values.autoscaling.targetCPUUtilizationPercentage }}% CPU.
+  kubectl get hpa {{ include "study-app.fullname" . }} -n {{ .Release.Namespace }}
+{{- else }}
+Replicas: {{ .Values.replicaCount }}
+{{- end }}
+
+Try it:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "study-app.fullname" . }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "study-app.fullname" . }} 8080:{{ .Values.service.port }}
+  curl -I http://localhost:8080/
+
+History and rollback:
+  helm history {{ .Release.Name }} -n {{ .Release.Namespace }}
+  helm rollback {{ .Release.Name }} <revision> -n {{ .Release.Namespace }}

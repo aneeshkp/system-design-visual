@@ -1,0 +1,47 @@
+# CPU-only demo for kind/minikube: no GPUs, no model. Each pod prints what LWS
+# tells it about its group, and workers "join" the leader by resolving its address.
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: demo
+spec:
+  replicas: 2
+  leaderWorkerTemplate:
+    size: 3
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          role: leader
+      spec:
+        containers:
+          - name: leader
+            image: busybox:1.36
+            command: ["sh", "-c"]
+            args:
+              - |
+                echo "I am the LEADER of group $(hostname)";
+                echo "group size=$LWS_GROUP_SIZE worker index=$LWS_WORKER_INDEX";
+                echo "my address=$LWS_LEADER_ADDRESS";
+                sleep 36000
+            resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi
+    workerTemplate:
+      spec:
+        containers:
+          - name: worker
+            image: busybox:1.36
+            command: ["sh", "-c"]
+            args:
+              - |
+                echo "I am WORKER $LWS_WORKER_INDEX of $LWS_GROUP_SIZE";
+                echo "joining leader at $LWS_LEADER_ADDRESS";
+                until nslookup "$LWS_LEADER_ADDRESS" >/dev/null 2>&1; do sleep 2; done;
+                echo "leader resolved: $(nslookup $LWS_LEADER_ADDRESS | tail -2)";
+                sleep 36000
+            resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi

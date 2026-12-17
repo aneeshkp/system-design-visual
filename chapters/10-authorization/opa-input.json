@@ -1,0 +1,6 @@
+{
+  "user": {"name": "carol", "roles": ["editor"], "team": "search", "region": "us", "clearance": 1},
+  "action": "doc:delete",
+  "resource": {"id": 7, "owner_team": "payments", "region": "eu", "classification": 1},
+  "context": {"mfa": true}
+}

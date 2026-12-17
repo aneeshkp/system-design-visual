@@ -1,0 +1,50 @@
+# Gateway: a real listener (ports, hostnames, TLS). Owned by cluster operators.
+# App teams attach HTTPRoutes to it from the namespaces allowed below.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public-gw
+  namespace: infra
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: "*.example.com"
+      allowedRoutes:
+        namespaces:
+          from: Same          # only an infra-owned redirect route attaches here
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.example.com"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          # A TLS Secret, typically issued and renewed by cert-manager.
+          - kind: Secret
+            name: wildcard-example-com-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              gateway-access: public   # label a namespace to let it attach routes
+---
+# Optional: redirect all plain HTTP to HTTPS.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: http-to-https
+  namespace: infra
+spec:
+  parentRefs:
+    - name: public-gw
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

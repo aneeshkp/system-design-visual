@@ -1,0 +1,23 @@
+# Only the cart ServiceAccount may call payments, and only POST /charge.
+# Identity comes from the caller's mTLS certificate (SPIFFE id), so this needs
+# mTLS (see peerauthentication-strict.yaml). Any ALLOW policy on a workload
+# means "deny everything not allowed".
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: payments-allow-cart
+  namespace: shop
+spec:
+  selector:
+    matchLabels:
+      app: payments
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/shop/sa/cart      # spiffe://cluster.local/ns/shop/sa/cart
+      to:
+        - operation:
+            methods: ["POST"]
+            paths: ["/charge", "/charge/*"]
